@@ -84,6 +84,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
 <main>
   <!-- ÜBERSICHT -->
   <section id="v-home">
+    <div class="card hidden" id="teamPlanCard" style="border-color:var(--acc)"></div>
     <div class="monthnav"><button class="sm" onclick="shiftMonth(-1)">‹</button><b id="mTitle1"></b><button class="sm" onclick="shiftMonth(1)">›</button></div>
     <div class="card">
       <div class="muted">Verdienst im Monat (brutto)</div>
@@ -169,10 +170,11 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
       <h2>📄 Arbeitsplan hochladen</h2>
       <p class="muted" style="margin-top:0">Foto/Screenshot, PDF, Excel oder CSV. Die Seite sucht deinen Namen und liest deine Schichten raus. Bilder werden direkt auf deinem Gerät gelesen und nicht hochgeladen. Tipp: Foto gerade und scharf machen, PDF/Excel klappt am zuverlässigsten.</p>
       <div class="grid2">
-        <div><label>Dein Name im Plan (wird gemerkt)</label><input id="pName" placeholder="z. B. Jan" oninput="S.settings.planName=this.value;save()"></div>
+        <div><label>Dein Name im Plan (wird gemerkt)</label><input id="pName" placeholder="z. B. Jan" oninput="S.settings.planName=this.value;save();teamNameChanged()"></div>
         <div><label>Jahr (falls Plan ohne Jahr)</label><input id="pYear" type="number"></div>
       </div>
       <div class="sec"><label>Arbeitsplatz für diese Schichten</label><select id="pPlace"></select></div>
+      <label class="sec row hidden" id="teamModeBox" style="color:var(--txt);font-size:14px"><input type="checkbox" id="teamMode" checked> 👥 Für das ganze Team einlesen und an alle senden</label>
       <div class="sec"><input type="file" id="pFile" accept="image/*,.xlsx,.xls,.ods,.csv,.pdf,.txt"></div>
       <div id="pStatus" class="muted sec"></div>
     </div>
@@ -180,7 +182,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
       <h2>Gefundene Schichten</h2>
       <p class="muted" style="margin-top:0">Prüf die Zeiten und korrigier sie, falls die Erkennung sich verlesen hat.</p>
       <div id="pTable"></div>
-      <div class="row sec"><button class="pri" onclick="importPlan()">Ausgewählte übernehmen</button></div>
+      <div class="row sec"><button class="pri" id="pImportBtn" onclick="pImportAction()">Ausgewählte übernehmen</button></div>
       <details class="sec"><summary class="muted">Erkannter Text (zum Prüfen)</summary><pre id="pDebug"></pre></details>
     </div>
   </section>
@@ -208,6 +210,11 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
       <h2>👤 Konto</h2>
       <div class="row" style="justify-content:space-between"><span id="who" class="muted"></span><button onclick="logout()">Abmelden</button></div>
     </div>
+    <div class="card hidden" id="teamCard">
+      <h2>👥 Team <span class="muted" style="font-weight:400">(freiwillig)</span></h2>
+      <div id="teamBox"></div>
+      <div id="teamMsg" class="muted sec"></div>
+    </div>
     <div class="card">
       <h2>⚙️ Zuschläge</h2>
       <div class="grid2">
@@ -219,7 +226,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
     </div>
     <div class="card">
       <h2>💾 Daten</h2>
-      <p class="muted" style="margin-top:0">Alles wird nur hier im Browser gespeichert. Mach ab und zu ein Backup.</p>
+      <p class="muted" style="margin-top:0">Mit Anmeldung liegen deine Daten in deinem Konto. Ein Backup als Datei kannst du trotzdem jederzeit machen.</p>
       <div class="row">
         <button onclick="exportData()">Backup speichern</button>
         <button onclick="document.getElementById('impFile').click()">Backup laden</button>
@@ -309,8 +316,8 @@ const CONFIG={
 
 /* ---------- Zustand ---------- */
 let LS='schichtrechner_v1',sb=null,user=null,saveT=null;
-function fresh(){return {settings:{planName:'',sunPct:50,holPct:100,easterSun:true},places:[],shifts:[],payments:[],sheets:[]}}
-function normalize(d){d=d&&typeof d==='object'?d:{};d.settings={...fresh().settings,...(d.settings||{})};d.payments=d.payments||[];d.places=d.places||[];d.shifts=d.shifts||[];d.sheets=d.sheets||[];return d}
+function fresh(){return {settings:{planName:'',sunPct:50,holPct:100,easterSun:true},places:[],shifts:[],payments:[],sheets:[],seenPlans:[]}}
+function normalize(d){d=d&&typeof d==='object'?d:{};d.settings={...fresh().settings,...(d.settings||{})};d.payments=d.payments||[];d.places=d.places||[];d.shifts=d.shifts||[];d.sheets=d.sheets||[];d.seenPlans=d.seenPlans||[];return d}
 function load(){try{const r=localStorage.getItem(LS);if(r)return normalize(JSON.parse(r))}catch(e){}return fresh()}
 let S=fresh();
 function setSync(t){const e=document.getElementById('sync');if(e)e.textContent=t}
@@ -325,7 +332,7 @@ async function init(){
   if(!CONFIG.SUPABASE_URL||!CONFIG.SUPABASE_ANON_KEY){S=load();setSync('📱 nur dieses Gerät');render();return}
   try{await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2')}catch(e){S=load();setSync('⚠️ offline');render();return}
   sb=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY);
-  acctCard.classList.remove('hidden');
+  acctCard.classList.remove('hidden');teamCard.classList.remove('hidden');
   sb.auth.onAuthStateChange(async(ev,ses)=>{
     if(ev==='PASSWORD_RECOVERY'){const pw=prompt('Neues Passwort (mind. 6 Zeichen):');if(pw){const{error}=await sb.auth.updateUser({password:pw});alert(error?'Fehler: '+error.message:'Passwort geändert ✔')}}
   });
@@ -335,7 +342,7 @@ async function init(){
 function showLogin(){loginBox.classList.add('on');render()}
 async function afterLogin(u){user=u;LS='schichtrechner_v1_'+u.id;who.textContent=u.email;loginBox.classList.remove('on');await cloudLoad();
   if(!S.settings.planName){const n=(u.user_metadata&&u.user_metadata.plan_name)||lName.value.trim();if(n){S.settings.planName=n;save()}}
-  render()}
+  render();await loadTeam();render()}
 async function doLogin(reg){const e=lEmail.value.trim(),p=lPass.value;if(!e||!p){lMsg.textContent='E-Mail und Passwort eingeben.';return}
   lMsg.textContent='…';const redirect=location.href.split('#')[0].split('?')[0];
   const r=reg?await sb.auth.signUp({email:e,password:p,options:{emailRedirectTo:redirect,data:{plan_name:lName.value.trim()}}}):await sb.auth.signInWithPassword({email:e,password:p});
@@ -344,7 +351,7 @@ async function doLogin(reg){const e=lEmail.value.trim(),p=lPass.value;if(!e||!p)
   lPass.value='';lMsg.textContent='';await afterLogin(r.data.user)}
 async function doReset(){const e=lEmail.value.trim();if(!e){lMsg.textContent='Erst E-Mail eintragen.';return}
   const{error}=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.href.split('#')[0].split('?')[0]});lMsg.textContent=error?'Fehler: '+error.message:'Mail zum Zurücksetzen verschickt.'}
-async function logout(){clearTimeout(saveT);if(user)await cloudSave();await sb.auth.signOut();user=null;S=fresh();LS='schichtrechner_v1';setSync('');showLogin()}
+async function logout(){clearTimeout(saveT);if(user)await cloudSave();await sb.auth.signOut();user=null;team=null;teamMembers=[];pendingTeam=null;S=fresh();LS='schichtrechner_v1';setSync('');showLogin()}
 const uid=()=>Math.random().toString(36).slice(2,10);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const eur=n=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(n||0);
@@ -454,6 +461,7 @@ function render(){
     `<p class="muted">Ø pro Monat mit Arbeit: ${hmin(Y.work/Math.max(1,act.filter(m=>m.t.n).length))} · ${eur(Y.total/Math.max(1,act.filter(m=>m.t.n).length))}</p>`
     :'<div class="empty">Keine Daten in '+viewYear+'.</div>';
   yPlaces.innerHTML=Object.keys(yp).length?'<table><tr><th>Arbeitsplatz</th><th>Std.</th><th>Berechnet</th><th>Erhalten</th></tr>'+Object.entries(yp).map(([id,v])=>{const p=place(id);return `<tr><td><span class="place-dot" style="background:${esc(p?.color||'#888')}"></span>${esc(p?.name||'Ohne/Allgemein')}</td><td>${hmin(v.work)}</td><td>${eur(v.total)}</td><td>${v.paid?eur(v.paid):'–'}</td></tr>`}).join('')+'</table>':'<div class="muted">–</div>';
+  renderTeam();
   // Stundenzettel
   sheetTitle.textContent=title;
   const sp=sheetPlace.value;sheetPlace.innerHTML='<option value="">Alle Arbeitsplätze</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');sheetPlace.value=sp;
@@ -540,7 +548,8 @@ function parseShiftCell(t){
   if(t.length<=12&&!DATE_RE.test(t))return {code:t};
   return null;
 }
-function nameWords(){return (S.settings.planName||'').toLowerCase().split(/[\s,]+/).filter(w=>w.length>=2)}
+let MATCH_NAME=null; // beim Team-Upload: gerade gesuchter Name
+function nameWords(){return (MATCH_NAME??S.settings.planName??'').toLowerCase().split(/[\s,]+/).filter(w=>w.length>=2)}
 function hasWord(w,l){return new RegExp('(^|[^a-zäöüß])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-zäöüß])','i').test(l)}
 /* strict: alle Wörter des Namens müssen vorkommen; loose: eins reicht (z. B. nur Vorname im Plan) */
 function nameMatch(txt,loose){const w=nameWords();if(!w.length)return false;const l=String(txt).toLowerCase();return loose?w.some(x=>x.length>=3&&hasWord(x,l)):w.every(x=>hasWord(x,l))}
@@ -623,7 +632,8 @@ async function readImage(file){
 }
 /* Tabellen-Screenshot (z. B. Excel-Dienstplan): Zeilen über die Tabellenlinien finden,
    Namensspalte Zeile für Zeile lesen, dann nur die eigenen Zeilen genau auslesen. */
-async function readTableImage(file,year){
+async function readTableImage(file,year,names){
+  names=names&&names.length?names:[S.settings.planName];
   const im=await loadImg(file),sc=Math.min(1,2000/im.width),W=Math.round(im.width*sc),H=Math.round(im.height*sc);
   const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d');cx.drawImage(im,0,0,W,H);
   const px=cx.getImageData(0,0,W,H).data,G=new Uint8Array(W*H);
@@ -657,14 +667,11 @@ async function readTableImage(file,year){
   // 1) Namensspalte lesen
   const nameTxt=[];
   for(let i=0;i<bands.length;i++){
-    pStatus.textContent=`Suche „${S.settings.planName}“ im Plan … ${i+1}/${bands.length}`;
+    pStatus.textContent=`Lese Namen im Plan … ${i+1}/${bands.length}`;
     const[a,b]=bands[i],m=Math.max(2,Math.round((b-a)*0.07));
     nameTxt.push((await ocrCanvas(crop(a+m,b-m,x0+4,x0+namew-3).c,6)).map(w=>w.s).join(' '));
   }
-  let hits=nameTxt.map((t,i)=>nameMatch(t)?i:-1).filter(i=>i>=0);
-  if(!hits.length)hits=nameTxt.map((t,i)=>nameMatch(t,true)?i:-1).filter(i=>i>=0);
   const debug=bands.map((b,i)=>`Zeile ${i+1}: ${nameTxt[i]}`).join('\n');
-  if(!hits.length)return {found:[],debug:'Name in keiner Zeile gefunden.\n'+debug};
   // 2) Kopfzeile mit Daten über jeder Treffer-Zeile
   const mainWord=t=>(t.match(/[a-zäöüß]{3,}/g)||[]).sort((p,q)=>q.length-p.length)[0]||'';
   const labelCount={};nameTxt.forEach(t=>{const w=mainWord(t.toLowerCase());if(w)labelCount[w]=(labelCount[w]||0)+1});
@@ -678,9 +685,16 @@ async function readTableImage(file,year){
     }
     return null;
   };
-  const found=[],rowDbg=[];
+  const byName={},rowDbg=[];
+  for(const[ni,name]of names.entries()){
+  MATCH_NAME=name;
+  let hits=nameTxt.map((t,i)=>nameMatch(t)?i:-1).filter(i=>i>=0);
+  if(!hits.length)hits=nameTxt.map((t,i)=>nameMatch(t,true)?i:-1).filter(i=>i>=0);
+  MATCH_NAME=null;
+  const found=byName[name]=[];
+  if(!hits.length){rowDbg.push(`„${name}“: in keiner Zeile gefunden`);continue}
   for(const[n,i]of hits.entries()){
-    pStatus.textContent=`Lese deine Schichten … ${n+1}/${hits.length}`;
+    pStatus.textContent=names.length>1?`Lese Schichten von ${name} (${ni+1}/${names.length}) … ${n+1}/${hits.length}`:`Lese deine Schichten … ${n+1}/${hits.length}`;
     const g=await header(i);if(!g){rowDbg.push(`Treffer Zeile ${i+1}: keine Datumszeile darüber gefunden`);continue}
     // Spalten aus den gefundenen Daten berechnen (fehlende Tage werden ergänzt)
     const base=g.map(w=>w.d).sort()[0],day=d=>Math.round((parseIso(d)-parseIso(base))/864e5);
@@ -707,10 +721,12 @@ async function readTableImage(file,year){
       const t2=top+' '+bottom,r2=decodeCell(t2);
       if(r2&&(!r||r.unsure||!r2.unsure))cells[col.d]=[t2];
     }
-    rowDbg.push(`Treffer Zeile ${i+1} („${nameTxt[i]}“), Woche ab ${base}:`);
-    for(const d in cells){const txt=cells[d].join(' '),r=decodeCell(txt);rowDbg.push(`  ${d}: ${txt}`);if(r)found.push({date:d,...r})}
+    rowDbg.push(`${name} – Zeile ${i+1} („${nameTxt[i]}“), Woche ab ${base}:`);
+    for(const d in cells){const txt=cells[d].join(' '),r=decodeCell(txt);rowDbg.push(`  ${d}: ${txt}`);if(r&&!found.some(f=>f.date===d))found.push({date:d,...r})}
   }
-  return {found:found.sort((a,b)=>a.date.localeCompare(b.date)),debug:rowDbg.join('\n')+'\n\n'+debug};
+  found.sort((a,b)=>a.date.localeCompare(b.date));
+  }
+  return {found:byName[names[0]]||[],byName,debug:rowDbg.join('\n')+'\n\n'+debug};
 }
 /* Zellinhalt wie „9:30 18:30 8,5“ auswerten. Die Stundenzahl (8,5) hilft, Lesefehler zu korrigieren
    (z. B. 3:30 statt 9:30) und ergibt die Pause. */
@@ -768,6 +784,8 @@ function showFound(){
 }
 pFile.onchange=async()=>{
   const f=pFile.files[0];if(!f)return;
+  teamFound=null;pImportBtn.textContent='Ausgewählte übernehmen';
+  if(isTeamAdmin()&&teamMode.checked){pResult.classList.add('hidden');try{await teamRead(f)}catch(e){pStatus.textContent='Fehler: '+e.message}return}
   if(!S.settings.planName.trim()){pStatus.textContent='Bitte zuerst deinen Namen eintragen.';pFile.value='';return}
   pStatus.textContent='Lese '+f.name+' …';pResult.classList.add('hidden');
   try{
@@ -787,12 +805,135 @@ pFile.onchange=async()=>{
     showFound();
   }catch(e){pStatus.textContent='Fehler: '+e.message}
 };
+function pImportAction(){teamFound?sendTeamPlan():importPlan()}
+function addPlanShifts(list,placeId){let n=0;
+  list.forEach(x=>{const ex=S.shifts.find(s=>s.date===x.date&&s.source==='plan'&&s.placeId===placeId);
+    const data={planStart:x.start||'',planEnd:x.end||'',code:x.code||'',pause:+x.pause||0};
+    if(ex)Object.assign(ex,data);else S.shifts.push({id:uid(),date:x.date,placeId,start:'',end:'',note:'',source:'plan',...data});n++});
+  save();return n}
 function importPlan(){
   let n=0;found.forEach((x,i)=>{if(!document.getElementById('pc'+i)?.checked)return;
     const ex=S.shifts.find(s=>s.date===x.date&&s.source==='plan'&&s.placeId===pPlace.value);
     const data={planStart:document.getElementById('ps'+i).value,planEnd:document.getElementById('pe'+i).value,code:x.code||'',pause:+document.getElementById('pp'+i).value||0};
     if(ex)Object.assign(ex,data);else S.shifts.push({id:uid(),date:x.date,placeId:pPlace.value,start:'',end:'',pause:0,note:'',source:'plan',...data});n++});
   save();if(found[0])viewMonth=found[0].date.slice(0,7);pStatus.textContent=n+' Schichten übernommen ✔';pResult.classList.add('hidden');pFile.value='';render();
+}
+
+/* ---------- Team ---------- */
+let team=null,teamMembers=[],pendingTeam=null,teamFound=null,teamNameT=null;
+const isTeamAdmin=()=>!!(team&&team.role==='admin');
+async function loadTeam(){
+  if(!sb||!user)return;
+  const{data,error}=await sb.from('team_members').select('role,plan_name,team_id,teams(id,name,code)').eq('user_id',user.id).limit(1);
+  if(error){team=null;teamMsg.textContent=/relation|does not exist|schema cache/i.test(error.message)?'Team-Funktion ist in der Datenbank noch nicht eingerichtet (Team-SQL ausführen).':'';return}
+  const m=data&&data[0];
+  team=m?{id:m.team_id,name:m.teams?.name||'',code:m.teams?.code||'',role:m.role,planName:m.plan_name}:null;
+  teamMembers=[];pendingTeam=null;
+  if(!team)return;
+  if(S.settings.planName&&team.planName!==S.settings.planName){await sb.rpc('set_plan_name',{p_team:team.id,p_name:S.settings.planName});team.planName=S.settings.planName}
+  const r=await sb.from('team_members').select('user_id,role,plan_name').eq('team_id',team.id);teamMembers=r.data||[];
+  await checkTeamPlans();
+}
+function teamNameChanged(){if(!team)return;clearTimeout(teamNameT);teamNameT=setTimeout(async()=>{await sb.rpc('set_plan_name',{p_team:team.id,p_name:S.settings.planName});team.planName=S.settings.planName;const me=teamMembers.find(m=>m.user_id===user.id);if(me)me.plan_name=S.settings.planName;renderTeam()},800)}
+async function checkTeamPlans(){
+  pendingTeam=null;if(!team||!S.settings.planName.trim())return;
+  const seen=new Set(S.seenPlans);
+  const{data:plans}=await sb.from('team_plans').select('id,title,uploader_name,created_at').eq('team_id',team.id).order('created_at',{ascending:false}).limit(10);
+  const neu=(plans||[]).filter(p=>!seen.has(p.id));if(!neu.length)return;
+  const{data:rows}=await sb.from('team_shifts').select('plan_id,date,start_time,end_time,pause,code').in('plan_id',neu.map(p=>p.id)).ilike('name',S.settings.planName.trim());
+  // neuester Plan gewinnt, falls ein Tag doppelt vorkommt
+  const order=Object.fromEntries(neu.map((p,i)=>[p.id,i])),byDate={};
+  (rows||[]).sort((a,b)=>order[b.plan_id]-order[a.plan_id]).forEach(r=>byDate[r.date]={date:r.date,start:r.start_time||'',end:r.end_time||'',pause:r.pause||0,code:r.code||''});
+  pendingTeam={plans:neu,shifts:Object.values(byDate).sort((a,b)=>a.date.localeCompare(b.date))};
+  if(S.settings.teamAuto)acceptTeamPlan(true);
+}
+function markTeamSeen(){S.seenPlans=[...S.seenPlans,...pendingTeam.plans.map(p=>p.id)].slice(-60);pendingTeam=null;save()}
+function acceptTeamPlan(auto){if(!pendingTeam)return;
+  const work=pendingTeam.shifts.filter(x=>x.start||x.end),n=addPlanShifts(work,S.settings.teamPlace||S.places[0]?.id||'');
+  markTeamSeen();teamToast=(auto?'Automatisch ':'')+n+' Schicht'+(n===1?'':'en')+' aus dem Team-Plan übernommen ✔';render()}
+let teamToast='';
+function ignoreTeamPlan(){if(!pendingTeam)return;markTeamSeen();render()}
+function renderTeam(){
+  // Hinweis auf der Übersicht
+  if(pendingTeam||teamToast){teamPlanCard.classList.remove('hidden');
+    if(pendingTeam){const p=pendingTeam.plans[0],work=pendingTeam.shifts.filter(x=>x.start||x.end);
+      teamPlanCard.innerHTML=`<h2>📅 Neuer Dienstplan${pendingTeam.plans.length>1?'e':''} von ${esc(p.uploader_name||'deinem Team')}</h2>`+
+        (work.length?`<div class="muted">${work.length} Schicht${work.length===1?'':'en'} für dich:</div><div class="sec" style="font-size:14px">`+work.slice(0,8).map(x=>{const d=parseIso(x.date);return `${WD[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}. · ${esc(x.start)}–${esc(x.end)}`}).join('<br>')+(work.length>8?'<br>…':'')+'</div>'
+          :`<div class="muted">Für „${esc(S.settings.planName)}“ stehen keine Schichten drin.</div>`)+
+        `<div class="row sec">${work.length?'<button class="pri" style="flex:1" onclick="acceptTeamPlan()">Übernehmen</button>':''}<button onclick="ignoreTeamPlan()">${work.length?'Ignorieren':'OK'}</button></div>`;
+    }else{teamPlanCard.innerHTML=`<div class="row" style="justify-content:space-between"><span>${esc(teamToast)}</span><button class="sm" onclick="teamToast='';render()">✕</button></div>`}
+  }else teamPlanCard.classList.add('hidden');
+  teamModeBox.classList.toggle('hidden',!isTeamAdmin());
+  teamCard.classList.toggle('hidden',!sb);
+  if(!sb||!user){return}
+  if(!team){teamBox.innerHTML=`<p class="muted" style="margin-top:0">Im Team lädt ein Admin den Dienstplan einmal hoch und jeder bekommt automatisch seine Schichten angeboten. Deine Stunden und dein Gehalt bleiben privat.</p>
+    <label>Team beitreten (Code vom Admin)</label><div class="row"><input id="tCode" placeholder="z. B. A1B2C3" style="flex:1;text-transform:uppercase"><button class="pri" onclick="joinTeam()">Beitreten</button></div>
+    <label class="sec">Oder eigenes Team erstellen (du wirst Admin)</label><div class="row"><input id="tName" placeholder="z. B. Café Team" style="flex:1"><button onclick="createTeam()">Erstellen</button></div>`;return}
+  const placeOpts=S.places.map(p=>`<option value="${p.id}" ${S.settings.teamPlace===p.id?'selected':''}>${esc(p.name)}</option>`).join('');
+  teamBox.innerHTML=`<div class="row" style="justify-content:space-between"><b style="font-size:16px">${esc(team.name)}</b><span class="badge ${isTeamAdmin()?'b-hol':'b-plan'}">${isTeamAdmin()?'Admin':'Mitglied'}</span></div>
+    <div class="row sec" style="justify-content:space-between"><span>Team-Code: <b style="font-size:18px;letter-spacing:2px">${esc(team.code)}</b></span><button class="sm" onclick="shareTeam()">Teilen</button></div>
+    ${S.settings.planName?'':'<p class="neg">Trag unter „Plan“ deinen Namen ein, sonst findet die App deine Schichten nicht.</p>'}
+    <div class="sec"><label>Team-Schichten eintragen bei</label><select onchange="S.settings.teamPlace=this.value;save()">${placeOpts||'<option value="">– erst Arbeitsplatz anlegen –</option>'}</select></div>
+    <label class="sec row" style="color:var(--txt);font-size:14px"><input type="checkbox" ${S.settings.teamAuto?'checked':''} onchange="S.settings.teamAuto=this.checked;save()"> Neue Pläne automatisch übernehmen</label>
+    <div class="sec"><label>Mitglieder (${teamMembers.length})</label><table>${teamMembers.map(m=>`<tr><td>${esc(m.plan_name||'(kein Name)')}${m.user_id===user.id?' <span class="muted">(du)</span>':''}</td><td>${m.role==='admin'?'Admin':'Mitglied'}</td><td style="text-align:right">${isTeamAdmin()&&m.user_id!==user.id?`<button class="sm" onclick="setTeamRole('${m.user_id}','${m.role==='admin'?'member':'admin'}')">${m.role==='admin'?'Admin entfernen':'Zum Admin'}</button>`:''}</td></tr>`).join('')}</table></div>
+    ${isTeamAdmin()?'<p class="muted">Als Admin: unter „Plan“ den Dienstplan hochladen – mit Haken bei „Für das ganze Team“ bekommt jeder seine Schichten.</p>':''}
+    <div class="row sec"><button class="sm" onclick="loadTeam().then(render)">Aktualisieren</button><button class="sm del" onclick="leaveTeam()">Team verlassen</button></div>`;
+}
+async function createTeam(){const n=document.getElementById('tName').value.trim();if(!n)return teamMsg.textContent='Bitte einen Team-Namen eingeben.';
+  const{error}=await sb.rpc('create_team',{p_name:n,p_plan_name:S.settings.planName||''});if(error)return teamMsg.textContent='Fehler: '+error.message;
+  teamMsg.textContent='Team erstellt ✔ Schick den Code an deine Kollegen.';await loadTeam();render()}
+async function joinTeam(){const c=document.getElementById('tCode').value.trim();if(!c)return teamMsg.textContent='Bitte Code eingeben.';
+  const{error}=await sb.rpc('join_team',{p_code:c,p_plan_name:S.settings.planName||''});if(error)return teamMsg.textContent=/nicht gefunden/.test(error.message)?'Team-Code nicht gefunden.':'Fehler: '+error.message;
+  teamMsg.textContent='Beigetreten ✔';await loadTeam();render()}
+async function leaveTeam(){if(!confirm('Team wirklich verlassen? Deine eigenen Schichten bleiben erhalten.'))return;
+  await sb.from('team_members').delete().eq('team_id',team.id).eq('user_id',user.id);team=null;teamMembers=[];pendingTeam=null;teamMsg.textContent='Team verlassen.';render()}
+async function setTeamRole(uidv,role){const{error}=await sb.rpc('set_team_role',{p_team:team.id,p_user:uidv,p_role:role});if(error)return teamMsg.textContent='Fehler: '+error.message;await loadTeam();render()}
+async function shareTeam(){const t=`Tritt unserem Team „${team.name}“ im Schichtrechner bei 👉 ${location.href.split('#')[0]} – unter „Mehr → Team“ diesen Code eingeben: ${team.code}`;
+  try{if(navigator.share)await navigator.share({text:t});else{await navigator.clipboard.writeText(t);teamMsg.textContent='Text kopiert ✔'}}catch(e){}}
+
+/* Admin: Plan für alle Mitglieder einlesen */
+function matrixFor(rows,year,name){MATCH_NAME=name;PARSE_REF=null;let r=parseMatrix(rows,year);if(!r.length){PARSE_REF=null;r=parseMatrix(rows,year,true)}MATCH_NAME=null;return r}
+async function teamRead(f){
+  await loadTeam();
+  const names=[...new Set(teamMembers.map(m=>(m.plan_name||'').trim()).filter(Boolean))];
+  if(!names.length)throw new Error('Noch kein Mitglied hat seinen Namen im Plan eingetragen.');
+  const ext=f.name.split('.').pop().toLowerCase(),year=+pYear.value;let byName={},dbg='';
+  pStatus.textContent='Lese '+f.name+' …';PARSE_REF=null;
+  if(f.type.startsWith('image/')||['jpg','jpeg','png','webp','heic','bmp'].includes(ext)){
+    const r=await readTableImage(f,year,names);
+    if(r&&Object.values(r.byName).some(l=>l.length)){byName=r.byName;dbg=r.debug}
+    else{const rows=await readImage(f);names.forEach(n=>byName[n]=matrixFor(rows,year,n));dbg=rows.slice(0,80).map(r=>r.map(cellStr).join(' | ')).join('\n')}
+  }else{
+    let rows;if(ext==='pdf')rows=await readPdf(f);else if(['xlsx','xls','ods','csv'].includes(ext))rows=await readSheet(f);else if(ext==='txt')rows=(await f.text()).split(/\r?\n/).map(l=>l.split(/\t|;/));else throw new Error('Dateityp nicht unterstützt.');
+    names.forEach(n=>byName[n]=matrixFor(rows,year,n));dbg=rows.filter(r=>r.length).slice(0,80).map(r=>r.map(cellStr).join(' | ')).join('\n');
+  }
+  teamFound={title:f.name,byName};pDebug.textContent=dbg;showTeamFound();
+}
+function showTeamFound(){
+  const names=Object.keys(teamFound.byName);let total=0;
+  pTable.innerHTML=names.map((n,ni)=>{const list=teamFound.byName[n],work=list.filter(x=>x.start||x.end),unsure=work.filter(x=>x.unsure).length;total+=work.length;
+    return `<details ${unsure?'open':''} style="margin-bottom:8px"><summary><b>${esc(n)}</b> – ${work.length} Schicht${work.length===1?'':'en'}${unsure?` <span class="neg">(${unsure} ⚠️ prüfen)</span>`:''}</summary>`+
+    (list.length?'<table>'+list.map((x,i)=>{const d=parseIso(x.date);return `<tr style="${x.off?'opacity:.5':''}"><td>${WD[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}.</td><td><div class="row" style="flex-wrap:nowrap;gap:4px"><input type="time" id="ts${ni}_${i}" value="${esc(x.start||'')}" style="padding:5px 3px;width:92px">–<input type="time" id="te${ni}_${i}" value="${esc(x.end||'')}" style="padding:5px 3px;width:92px">${x.unsure?'⚠️':''}</div></td><td><input type="number" id="tp${ni}_${i}" value="${x.pause||0}" style="width:46px;padding:5px 3px" title="Pause Min."></td></tr>`}).join('')+'</table>':'<div class="muted">Nicht im Plan gefunden.</div>')+'</details>'}).join('');
+  pStatus.textContent=`${total} Schichten für ${names.length} Mitglieder gefunden. Bitte kurz prüfen.`;
+  pImportBtn.textContent=`📤 An Team senden (${total})`;pResult.classList.remove('hidden');
+}
+async function sendTeamPlan(){
+  if(!teamFound)return;pImportBtn.disabled=true;
+  try{
+    const rows=[],names=Object.keys(teamFound.byName);
+    names.forEach((n,ni)=>teamFound.byName[n].forEach((x,i)=>{const st=document.getElementById(`ts${ni}_${i}`).value,en=document.getElementById(`te${ni}_${i}`).value,pa=+document.getElementById(`tp${ni}_${i}`).value||0;
+      if(st||en||x.code||x.off)rows.push({team_id:team.id,name:n,date:x.date,start_time:st,end_time:en,pause:pa,code:x.code||x.off||''})}));
+    const{data:plan,error}=await sb.from('team_plans').insert({team_id:team.id,title:teamFound.title,uploader_name:S.settings.planName||user.email}).select('id').single();
+    if(error)throw error;
+    for(let i=0;i<rows.length;i+=400){const{error:e2}=await sb.from('team_shifts').insert(rows.slice(i,i+400).map(r=>({...r,plan_id:plan.id})));if(e2)throw e2}
+    // eigene Schichten direkt übernehmen
+    const mine=rows.filter(r=>r.name.toLowerCase()===(S.settings.planName||'').trim().toLowerCase()&&(r.start_time||r.end_time)).map(r=>({date:r.date,start:r.start_time,end:r.end_time,pause:r.pause,code:r.code}));
+    const n=mine.length?addPlanShifts(mine,pPlace.value):0;
+    S.seenPlans.push(plan.id);save();
+    pStatus.textContent=`📤 An ${names.length} Mitglieder gesendet ✔${n?` · ${n} eigene Schichten übernommen`:''}`;
+    teamFound=null;pResult.classList.add('hidden');pFile.value='';render();
+  }catch(e){pStatus.textContent='Fehler beim Senden: '+(e.message||e)}
+  pImportBtn.disabled=false;
 }
 
 /* ---------- Stundenzettel-Fotos ---------- */
