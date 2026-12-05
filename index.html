@@ -1,0 +1,607 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schichtrechner</title>
+<style>
+:root{--bg:#0f1115;--card:#181b22;--card2:#20242d;--line:#2b303b;--txt:#e9ecf2;--mut:#8b93a5;--acc:#4f8cff;--ok:#3ecf8e;--sun:#ffb020;--hol:#ff5d73;--r:14px}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:84px}
+header{position:sticky;top:0;z-index:5;background:rgba(15,17,21,.92);backdrop-filter:blur(8px);padding:14px 16px 10px;border-bottom:1px solid var(--line)}
+header h1{margin:0;font-size:18px;letter-spacing:.2px}
+header .sub{color:var(--mut);font-size:12px}
+main{max-width:760px;margin:0 auto;padding:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px}
+.card h2{margin:0 0 10px;font-size:15px}
+.muted{color:var(--mut);font-size:13px}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:4px}
+input,select,textarea{width:100%;background:var(--card2);border:1px solid var(--line);color:var(--txt);border-radius:10px;padding:10px;font:inherit}
+input[type=checkbox]{width:auto}
+button{background:var(--card2);color:var(--txt);border:1px solid var(--line);border-radius:10px;padding:10px 14px;font:inherit;cursor:pointer}
+button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.del{color:var(--hol)}
+button.sm{padding:6px 10px;font-size:13px}
+.stat{background:var(--card2);border-radius:12px;padding:10px}
+.stat .v{font-size:20px;font-weight:700}
+.stat .l{font-size:12px;color:var(--mut)}
+.big{font-size:30px;font-weight:800;color:var(--ok)}
+.shift{display:flex;gap:12px;align-items:center;padding:10px;border-radius:12px;background:var(--card2);margin-bottom:8px;cursor:pointer;border-left:4px solid var(--acc)}
+.shift .d{min-width:52px;text-align:center}
+.shift .d b{display:block;font-size:20px}
+.shift .d span{font-size:11px;color:var(--mut);text-transform:uppercase}
+.shift .m{flex:1;min-width:0}
+.shift .p{text-align:right;font-weight:700}
+.badge{display:inline-block;font-size:11px;padding:2px 7px;border-radius:99px;margin-right:4px;font-weight:600}
+.b-sun{background:rgba(255,176,32,.15);color:var(--sun)}
+.b-hol{background:rgba(255,93,115,.15);color:var(--hol)}
+.b-plan{background:rgba(79,140,255,.15);color:var(--acc)}
+.b-todo{background:rgba(139,147,165,.18);color:var(--mut)}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#12151b;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:6}
+nav button{flex:1;border:0;border-radius:0;background:none;padding:10px 2px 12px;font-size:11px;color:var(--mut)}
+nav button i{display:block;font-style:normal;font-size:20px}
+nav button.on{color:var(--acc)}
+.monthnav{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.monthnav b{font-size:17px}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:flex-end;justify-content:center;z-index:10}
+.modal.on{display:flex}
+.sheet{background:var(--card);width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px;max-height:92vh;overflow:auto}
+.sheet h3{margin:0 0 12px}
+.sec{margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:left}
+.empty{text-align:center;color:var(--mut);padding:24px 8px}
+.hidden{display:none}
+.place-dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overflow:auto;background:var(--card2);padding:8px;border-radius:8px}
+.next{border-left-color:var(--ok)}
+.bars{display:flex;align-items:flex-end;gap:4px;height:150px;margin-top:8px}
+.bars .col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;cursor:pointer}
+.bars .bar{width:100%;border-radius:5px 5px 0 0;background:var(--acc);min-height:2px;position:relative}
+.bars .bar.paid{background:var(--ok);opacity:.85}
+.bars .pair{display:flex;gap:2px;width:100%;align-items:flex-end;height:100%}
+.bars .lbl{font-size:10px;color:var(--mut);margin-top:4px}
+.bars .col.cur .lbl{color:var(--txt);font-weight:700}
+.legend{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.pos{color:var(--ok)}.neg{color:var(--hol)}
+</style>
+</head>
+<body>
+<header>
+  <h1>⚡ Schichtrechner</h1>
+  <div class="sub" id="sync" style="float:right;margin-top:-20px"></div>
+  <div class="sub">Stunden &amp; Lohn · So +<span id="hSun">50</span>% · Feiertag +<span id="hHol">100</span>% (RLP)</div>
+</header>
+
+<main>
+  <!-- ÜBERSICHT -->
+  <section id="v-home">
+    <div class="monthnav"><button class="sm" onclick="shiftMonth(-1)">‹</button><b id="mTitle1"></b><button class="sm" onclick="shiftMonth(1)">›</button></div>
+    <div class="card">
+      <div class="muted">Verdienst im Monat (brutto)</div>
+      <div class="big" id="sumTotal">0 €</div>
+      <div class="grid3 sec">
+        <div class="stat"><div class="v" id="sumHours" style="font-size:16px">0 Std.</div><div class="l">Stunden</div></div>
+        <div class="stat"><div class="v" id="sumSun" style="color:var(--sun)">0 €</div><div class="l">Sonntag-Zuschlag</div></div>
+        <div class="stat"><div class="v" id="sumHol" style="color:var(--hol)">0 €</div><div class="l">Feiertag-Zuschlag</div></div>
+      </div>
+      <div id="perPlace" class="sec"></div>
+    </div>
+    <div class="card">
+      <h2>💶 Gehalt bekommen</h2>
+      <p class="muted" style="margin-top:0">Trag ein, was laut Abrechnung / Konto wirklich ankam. Dann siehst du den Unterschied zur Berechnung.</p>
+      <div id="payList"></div>
+      <div class="grid2 sec">
+        <div><label>Arbeitsplatz</label><select id="payPlace"></select></div>
+        <div><label>Betrag (€)</label><input id="payAmt" type="number" step="0.01" placeholder="z. B. 520.00"></div>
+      </div>
+      <div class="grid2 sec">
+        <div><label>Art</label><select id="payType"><option value="netto">Netto (aufs Konto)</option><option value="brutto">Brutto (laut Abrechnung)</option></select></div>
+        <div><label>Notiz</label><input id="payNote" placeholder="optional"></div>
+      </div>
+      <button class="pri sec" style="width:100%" onclick="addPay()">+ Gehalt für diesen Monat eintragen</button>
+    </div>
+    <div class="card">
+      <h2>📅 Wann muss ich arbeiten?</h2>
+      <div id="upcoming"></div>
+    </div>
+    <div class="card">
+      <h2>🎉 Feiertage in diesem Monat</h2>
+      <div id="monthHol" class="muted"></div>
+    </div>
+  </section>
+
+  <!-- SCHICHTEN -->
+  <section id="v-shifts" class="hidden">
+    <div class="monthnav"><button class="sm" onclick="shiftMonth(-1)">‹</button><b id="mTitle2"></b><button class="sm" onclick="shiftMonth(1)">›</button></div>
+    <button class="pri" style="width:100%;margin-bottom:12px" onclick="openShift()">+ Schicht eintragen</button>
+    <div id="shiftList"></div>
+  </section>
+
+  <!-- JAHR -->
+  <section id="v-year" class="hidden">
+    <div class="monthnav"><button class="sm" onclick="viewYear--;render()">‹</button><b id="yTitle"></b><button class="sm" onclick="viewYear++;render()">›</button></div>
+    <div class="card">
+      <div class="grid3">
+        <div class="stat"><div class="v" id="yHours" style="font-size:16px">0 Std.</div><div class="l">Stunden im Jahr</div></div>
+        <div class="stat"><div class="v" id="yCalc">0 €</div><div class="l">berechnet (brutto)</div></div>
+        <div class="stat"><div class="v" id="yPaid" style="color:var(--ok)">0 €</div><div class="l">erhalten</div></div>
+      </div>
+      <div class="row sec" style="justify-content:space-between">
+        <h2 style="margin:0">Verlauf</h2>
+        <select id="yMode" style="width:auto" onchange="render()"><option value="money">Geld</option><option value="hours">Stunden</option></select>
+      </div>
+      <div class="bars" id="yBars"></div>
+      <div class="legend" id="yLegend"></div>
+    </div>
+    <div class="card">
+      <h2>Monate im Vergleich</h2>
+      <div id="yTable"></div>
+      <p class="muted">Tipp: Auf einen Monat tippen, um ihn zu öffnen. „Diff.“ vergleicht erhaltenes Gehalt mit der Berechnung. Bei Netto ist eine Lücke normal (Steuern/Abgaben).</p>
+    </div>
+    <div class="card">
+      <h2>Nach Arbeitsplatz</h2>
+      <div id="yPlaces"></div>
+    </div>
+  </section>
+
+  <!-- PLAN -->
+  <section id="v-plan" class="hidden">
+    <div class="card">
+      <h2>📄 Arbeitsplan hochladen</h2>
+      <p class="muted" style="margin-top:0">Foto/Screenshot, PDF, Excel oder CSV. Die Seite sucht deinen Namen und liest deine Schichten raus. Bilder werden direkt auf deinem Gerät gelesen und nicht hochgeladen. Tipp: Foto gerade und scharf machen, PDF/Excel klappt am zuverlässigsten.</p>
+      <div class="grid2">
+        <div><label>Dein Name im Plan</label><input id="pName" placeholder="z. B. Welsch" oninput="S.settings.planName=this.value;save()"></div>
+        <div><label>Jahr (falls Plan ohne Jahr)</label><input id="pYear" type="number"></div>
+      </div>
+      <div class="sec"><label>Arbeitsplatz für diese Schichten</label><select id="pPlace"></select></div>
+      <div class="sec"><input type="file" id="pFile" accept="image/*,.xlsx,.xls,.ods,.csv,.pdf,.txt"></div>
+      <div id="pStatus" class="muted sec"></div>
+    </div>
+    <div class="card hidden" id="pResult">
+      <h2>Gefundene Schichten</h2>
+      <p class="muted" style="margin-top:0">Prüf die Zeiten und korrigier sie, falls die Erkennung sich verlesen hat.</p>
+      <div id="pTable"></div>
+      <div class="row sec"><button class="pri" onclick="importPlan()">Ausgewählte übernehmen</button></div>
+      <details class="sec"><summary class="muted">Erkannter Text (zum Prüfen)</summary><pre id="pDebug"></pre></details>
+    </div>
+  </section>
+
+  <!-- ARBEITSPLÄTZE -->
+  <section id="v-places" class="hidden">
+    <div class="card">
+      <h2>🏢 Arbeitsplätze</h2>
+      <div id="placeList"></div>
+    </div>
+    <div class="card">
+      <h2>+ Neuer Arbeitsplatz</h2>
+      <div class="grid2">
+        <div><label>Name</label><input id="nPlace" placeholder="z. B. Aushilfe Café"></div>
+        <div><label>Stundenlohn (€)</label><input id="nRate" type="number" step="0.01" placeholder="13.90"></div>
+      </div>
+      <div class="sec"><label>Farbe</label><input id="nColor" type="color" value="#4f8cff" style="height:44px;padding:4px"></div>
+      <button class="pri sec" style="width:100%" onclick="addPlace()">Speichern</button>
+    </div>
+  </section>
+
+  <!-- EINSTELLUNGEN -->
+  <section id="v-set" class="hidden">
+    <div class="card hidden" id="acctCard">
+      <h2>👤 Konto</h2>
+      <div class="row" style="justify-content:space-between"><span id="who" class="muted"></span><button onclick="logout()">Abmelden</button></div>
+    </div>
+    <div class="card">
+      <h2>⚙️ Zuschläge</h2>
+      <div class="grid2">
+        <div><label>Sonntag (%)</label><input id="sSun" type="number" oninput="setNum('sunPct',this.value)"></div>
+        <div><label>Feiertag (%)</label><input id="sHol" type="number" oninput="setNum('holPct',this.value)"></div>
+      </div>
+      <label class="sec row" style="color:var(--txt);font-size:14px"><input type="checkbox" id="sEaster" onchange="S.settings.easterSun=this.checked;save();render()"> Oster- &amp; Pfingstsonntag als Feiertag zählen</label>
+      <p class="muted">Fällt ein Feiertag auf einen Sonntag, gilt nur der Feiertags-Zuschlag (kein Doppelzuschlag). Schichten über Mitternacht werden minutengenau aufgeteilt, z. B. Sa 22–02 Uhr → 2 h normal, 2 h Sonntag.</p>
+    </div>
+    <div class="card">
+      <h2>💾 Daten</h2>
+      <p class="muted" style="margin-top:0">Alles wird nur hier im Browser gespeichert. Mach ab und zu ein Backup.</p>
+      <div class="row">
+        <button onclick="exportData()">Backup speichern</button>
+        <button onclick="document.getElementById('impFile').click()">Backup laden</button>
+        <input type="file" id="impFile" accept=".json" class="hidden" onchange="importData(this.files[0])">
+        <button onclick="loadDemo()">Beispieldaten</button>
+        <button class="del" onclick="if(confirm('Wirklich alles löschen?')){S=fresh();save();render()}">Alles löschen</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<nav>
+  <button data-v="home" class="on"><i>🏠</i>Übersicht</button>
+  <button data-v="shifts"><i>🕒</i>Schichten</button>
+  <button data-v="year"><i>📊</i>Monate</button>
+  <button data-v="plan"><i>📄</i>Plan</button>
+  <button data-v="places"><i>🏢</i>Arbeitsplätze</button>
+  <button data-v="set"><i>⚙️</i>Mehr</button>
+</nav>
+
+<!-- Login -->
+<div class="modal" id="loginBox" style="align-items:center;background:var(--bg)">
+  <div class="sheet" style="border-radius:18px;max-width:400px;margin:16px">
+    <h3>⚡ Schichtrechner</h3>
+    <p class="muted" style="margin-top:0">Melde dich an. Deine Daten siehst und änderst nur du.</p>
+    <label>E-Mail</label><input id="lEmail" type="email" autocomplete="email">
+    <label class="sec">Passwort (mind. 6 Zeichen)</label><input id="lPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin(false)">
+    <div class="row sec"><button class="pri" style="flex:1" onclick="doLogin(false)">Anmelden</button><button style="flex:1" onclick="doLogin(true)">Registrieren</button></div>
+    <button class="sm sec" style="background:none;border:0;color:var(--mut)" onclick="doReset()">Passwort vergessen?</button>
+    <div id="lMsg" class="muted sec"></div>
+  </div>
+</div>
+
+<!-- Schicht-Modal -->
+<div class="modal" id="modal" onclick="if(event.target===this)closeShift()">
+  <div class="sheet">
+    <h3 id="mHead">Schicht</h3>
+    <div class="grid2">
+      <div><label>Datum</label><input type="date" id="fDate" oninput="preview()"></div>
+      <div><label>Arbeitsplatz</label><select id="fPlace" onchange="preview()"></select></div>
+    </div>
+    <div class="sec" id="fPlanBox">
+      <label>Laut Plan</label>
+      <div class="grid2"><input type="time" id="fPS" oninput="preview()"><input type="time" id="fPE" oninput="preview()"></div>
+    </div>
+    <div class="sec">
+      <label>Tatsächlich gearbeitet (z. B. inkl. Saubermachen)</label>
+      <div class="grid2"><input type="time" id="fS" oninput="preview()"><input type="time" id="fE" oninput="preview()"></div>
+      <button class="sm sec" onclick="fS.value=fPS.value;fE.value=fPE.value;preview()">= wie geplant</button>
+    </div>
+    <div class="grid2 sec">
+      <div><label>Pause (Minuten)</label><input type="number" id="fPause" min="0" step="5" oninput="preview()"></div>
+      <div><label>Notiz</label><input id="fNote" placeholder="optional"></div>
+    </div>
+    <div class="card sec" style="background:var(--card2)" id="fPrev"></div>
+    <div class="row sec">
+      <button class="pri" style="flex:1" onclick="saveShift()">Speichern</button>
+      <button class="del" id="fDel" onclick="delShift()">Löschen</button>
+      <button onclick="closeShift()">Abbrechen</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ========== EINSTELLUNGEN FÜR DIE ONLINE-VERSION ==========
+   Hier deine Supabase-Daten eintragen (siehe README.md).
+   Leer lassen = Daten nur auf diesem Gerät, ohne Anmeldung. */
+const CONFIG={
+  SUPABASE_URL:'',        // z. B. 'https://abcdefgh.supabase.co'
+  SUPABASE_ANON_KEY:''    // anon / publishable key (ist öffentlich, Schutz kommt über RLS)
+};
+/* ========================================================== */
+
+/* ---------- Zustand ---------- */
+let LS='schichtrechner_v1',sb=null,user=null,saveT=null;
+function fresh(){return {settings:{planName:'',sunPct:50,holPct:100,easterSun:true},places:[],shifts:[],payments:[]}}
+function normalize(d){d=d&&typeof d==='object'?d:{};d.settings={...fresh().settings,...(d.settings||{})};d.payments=d.payments||[];d.places=d.places||[];d.shifts=d.shifts||[];return d}
+function load(){try{const r=localStorage.getItem(LS);if(r)return normalize(JSON.parse(r))}catch(e){}return fresh()}
+let S=fresh();
+function setSync(t){const e=document.getElementById('sync');if(e)e.textContent=t}
+function save(){try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}
+  if(sb&&user){setSync('… speichern');clearTimeout(saveT);saveT=setTimeout(cloudSave,700)}}
+async function cloudSave(){const{error}=await sb.from('schichtdaten').upsert({user_id:user.id,data:S,updated_at:new Date().toISOString()});setSync(error?'⚠️ nicht gespeichert':'☁️ gespeichert');if(error)console.error(error)}
+async function cloudLoad(){setSync('lade …');const{data,error}=await sb.from('schichtdaten').select('data').eq('user_id',user.id).maybeSingle();
+  if(error){setSync('⚠️ offline');S=load();console.error(error);return}
+  if(data&&data.data){S=normalize(data.data);try{localStorage.setItem(LS,JSON.stringify(S))}catch(e){}setSync('☁️ synchron')}
+  else{S=load();await cloudSave()}}
+async function init(){
+  if(!CONFIG.SUPABASE_URL||!CONFIG.SUPABASE_ANON_KEY){S=load();setSync('📱 nur dieses Gerät');render();return}
+  try{await loadScript('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2')}catch(e){S=load();setSync('⚠️ offline');render();return}
+  sb=supabase.createClient(CONFIG.SUPABASE_URL,CONFIG.SUPABASE_ANON_KEY);
+  acctCard.classList.remove('hidden');
+  sb.auth.onAuthStateChange(async(ev,ses)=>{
+    if(ev==='PASSWORD_RECOVERY'){const pw=prompt('Neues Passwort (mind. 6 Zeichen):');if(pw){const{error}=await sb.auth.updateUser({password:pw});alert(error?'Fehler: '+error.message:'Passwort geändert ✔')}}
+  });
+  const{data:{session}}=await sb.auth.getSession();
+  if(session)await afterLogin(session.user);else showLogin();
+}
+function showLogin(){loginBox.classList.add('on');render()}
+async function afterLogin(u){user=u;LS='schichtrechner_v1_'+u.id;who.textContent=u.email;loginBox.classList.remove('on');await cloudLoad();render()}
+async function doLogin(reg){const e=lEmail.value.trim(),p=lPass.value;if(!e||!p){lMsg.textContent='E-Mail und Passwort eingeben.';return}
+  lMsg.textContent='…';const redirect=location.href.split('#')[0].split('?')[0];
+  const r=reg?await sb.auth.signUp({email:e,password:p,options:{emailRedirectTo:redirect}}):await sb.auth.signInWithPassword({email:e,password:p});
+  if(r.error){lMsg.textContent='Fehler: '+r.error.message;return}
+  if(reg&&!r.data.session){lMsg.textContent='Fast fertig: Wir haben dir eine Mail geschickt. Link anklicken, dann hier anmelden.';return}
+  lPass.value='';lMsg.textContent='';await afterLogin(r.data.user)}
+async function doReset(){const e=lEmail.value.trim();if(!e){lMsg.textContent='Erst E-Mail eintragen.';return}
+  const{error}=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.href.split('#')[0].split('?')[0]});lMsg.textContent=error?'Fehler: '+error.message:'Mail zum Zurücksetzen verschickt.'}
+async function logout(){clearTimeout(saveT);if(user)await cloudSave();await sb.auth.signOut();user=null;S=fresh();LS='schichtrechner_v1';setSync('');showLogin()}
+const uid=()=>Math.random().toString(36).slice(2,10);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const eur=n=>new Intl.NumberFormat('de-DE',{style:'currency',currency:'EUR'}).format(n||0);
+const hmin=m=>{m=Math.round(m||0);const h=Math.floor(m/60),mi=m%60;return h+' Std. '+String(mi).padStart(2,'0')+' Min.'};
+const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const parseIso=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const WD=['So','Mo','Di','Mi','Do','Fr','Sa'];
+const MON=['Januar','Februar','März','April','Mai','Juni','Juli','August','September','Oktober','November','Dezember'];
+let viewMonth=iso(new Date()).slice(0,7);
+let viewYear=new Date().getFullYear();
+
+/* ---------- Feiertage Rheinland-Pfalz ---------- */
+function easter(y){const a=y%19,b=Math.floor(y/100),c=y%100,d=Math.floor(b/4),e=b%4,f=Math.floor((b+8)/25),g=Math.floor((b-f+1)/3),h=(19*a+b-d-g+15)%30,i=Math.floor(c/4),k=c%4,l=(32+2*e+2*i-h-k)%7,m=Math.floor((a+11*h+22*l)/451),mo=Math.floor((h+l-7*m+114)/31),da=((h+l-7*m+114)%31)+1;return new Date(y,mo-1,da)}
+const holCache={};
+function holidays(y){
+  const key=y+'_'+S.settings.easterSun; if(holCache[key])return holCache[key];
+  const E=easter(y),add=(n)=>{const d=new Date(E);d.setDate(d.getDate()+n);return iso(d)};
+  const h={[`${y}-01-01`]:'Neujahr',[add(-2)]:'Karfreitag',[add(1)]:'Ostermontag',[`${y}-05-01`]:'Tag der Arbeit',[add(39)]:'Christi Himmelfahrt',[add(50)]:'Pfingstmontag',[add(60)]:'Fronleichnam',[`${y}-10-03`]:'Tag der Deutschen Einheit',[`${y}-11-01`]:'Allerheiligen',[`${y}-12-25`]:'1. Weihnachtstag',[`${y}-12-26`]:'2. Weihnachtstag'};
+  if(S.settings.easterSun){h[iso(E)]='Ostersonntag';h[add(49)]='Pfingstsonntag'}
+  return holCache[key]=h;
+}
+const holidayName=ds=>holidays(+ds.slice(0,4))[ds]||null;
+
+/* ---------- Berechnung ---------- */
+const place=id=>S.places.find(p=>p.id===id);
+function calc(s){
+  const st=s.start||s.planStart,en=s.end||s.planEnd;
+  if(!s.date||!st||!en)return null;
+  const[y,m,d]=s.date.split('-').map(Number),[sh,sm]=st.split(':').map(Number),[eh,em]=en.split(':').map(Number);
+  const a=new Date(y,m-1,d,sh,sm);let b=new Date(y,m-1,d,eh,em);
+  if(b<=a)b=new Date(y,m-1,d+1,eh,em);
+  const segs=[];let cur=a;
+  while(cur<b){const mid=new Date(cur.getFullYear(),cur.getMonth(),cur.getDate()+1);const end=mid<b?mid:b;segs.push({day:iso(cur),min:(end-cur)/60000});cur=end}
+  const gross=segs.reduce((t,x)=>t+x.min,0),pause=Math.min(+s.pause||0,gross),f=gross?(gross-pause)/gross:0;
+  const rate=+(place(s.placeId)?.rate)||0;
+  let work=0,base=0,sun=0,hol=0,sunMin=0,holMin=0;const hols=new Set();
+  segs.forEach(x=>{const mins=x.min*f,pay=mins/60*rate;work+=mins;base+=pay;const h=holidayName(x.day);
+    if(h){hol+=pay*S.settings.holPct/100;holMin+=mins;hols.add(h)}
+    else if(parseIso(x.day).getDay()===0){sun+=pay*S.settings.sunPct/100;sunMin+=mins}});
+  return {work,base,sun,hol,total:base+sun+hol,rate,sunMin,holMin,hols:[...hols],actual:!!(s.start&&s.end)};
+}
+
+/* ---------- Navigation ---------- */
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
+  document.querySelectorAll('main>section').forEach(s=>s.classList.add('hidden'));
+  document.getElementById('v-'+b.dataset.v).classList.remove('hidden');window.scrollTo(0,0);render();
+});
+function goMonth(ym){viewMonth=ym;document.querySelector('nav button[data-v=home]').click()}
+function monthStats(ym){const t={work:0,base:0,sun:0,hol:0,total:0,n:0,paid:0,paidNet:0,paidGross:0,byPlace:{}};
+  S.shifts.forEach(s=>{if(!s.date.startsWith(ym))return;const c=calc(s);if(!c)return;['work','base','sun','hol','total'].forEach(k=>t[k]+=c[k]);t.n++;
+    const id=s.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.work+=c.work;b.total+=c.total;b.n++});
+  S.payments.forEach(p=>{if(p.month!==ym)return;t.paid+=+p.amount||0;p.type==='brutto'?t.paidGross+=+p.amount||0:t.paidNet+=+p.amount||0;
+    const id=p.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.paid+=+p.amount||0});
+  return t}
+function addPay(){const a=+payAmt.value;if(!a)return alert('Betrag fehlt');S.payments.push({id:uid(),month:viewMonth,placeId:payPlace.value,amount:a,type:payType.value,note:payNote.value.trim()});payAmt.value=payNote.value='';save();render()}
+function delPay(id){if(!confirm('Eintrag löschen?'))return;S.payments=S.payments.filter(p=>p.id!==id);save();render()}
+function shiftMonth(n){const[y,m]=viewMonth.split('-').map(Number);viewMonth=iso(new Date(y,m-1+n,1)).slice(0,7);render()}
+function setNum(k,v){S.settings[k]=+v||0;save();render()}
+
+/* ---------- Rendern ---------- */
+function shiftCard(s,extra=''){
+  const c=calc(s),d=parseIso(s.date),p=place(s.placeId),hn=holidayName(s.date);
+  let times='';
+  if(s.planStart||s.planEnd)times+=`<span class="muted">Plan ${esc(s.planStart||'?')}–${esc(s.planEnd||'?')}</span>`;
+  if(s.start&&s.end)times+=(times?' · ':'')+`<b>${esc(s.start)}–${esc(s.end)}</b>`;
+  if(!times&&s.code)times=`<span class="muted">Plan-Eintrag „${esc(s.code)}“ – Zeiten eintragen</span>`;
+  let badges='';
+  if(hn)badges+=`<span class="badge b-hol">${esc(hn)} +${S.settings.holPct}%</span>`;
+  else if(d.getDay()===0)badges+=`<span class="badge b-sun">Sonntag +${S.settings.sunPct}%</span>`;
+  else if(c&&c.sunMin)badges+=`<span class="badge b-sun">teils Sonntag</span>`;
+  if(c&&c.holMin&&!hn)badges+=`<span class="badge b-hol">teils Feiertag</span>`;
+  if(s.source==='plan'&&!(s.start&&s.end))badges+=`<span class="badge b-plan">aus Plan</span>`;
+  if(!c)badges+=`<span class="badge b-todo">Zeiten fehlen</span>`;
+  return `<div class="shift ${extra}" style="border-left-color:${esc(p?.color||'#4f8cff')}" onclick="openShift('${s.id}')">
+    <div class="d"><span>${WD[d.getDay()]}</span><b>${d.getDate()}</b><span>${MON[d.getMonth()].slice(0,3)}</span></div>
+    <div class="m"><div>${esc(p?.name||'Kein Arbeitsplatz')}</div><div style="font-size:13px">${times}</div><div>${badges}</div></div>
+    <div class="p">${c?eur(c.total):'–'}<div class="muted" style="font-weight:400">${c?hmin(c.work):''}</div></div></div>`;
+}
+function monthShifts(){return S.shifts.filter(s=>s.date.startsWith(viewMonth)).sort((a,b)=>(a.date+(a.start||a.planStart||'')).localeCompare(b.date+(b.start||b.planStart||'')))}
+function render(){
+  hSun.textContent=S.settings.sunPct;hHol.textContent=S.settings.holPct;
+  const[y,m]=viewMonth.split('-').map(Number),title=MON[m-1]+' '+y;mTitle1.textContent=mTitle2.textContent=title;
+  const ms=monthShifts();let T={work:0,base:0,sun:0,hol:0,total:0};const pp={};
+  ms.forEach(s=>{const c=calc(s);if(!c)return;for(const k in T)T[k]+=c[k];const id=s.placeId||'-';pp[id]=pp[id]||{work:0,total:0,n:0};pp[id].work+=c.work;pp[id].total+=c.total;pp[id].n++});
+  sumTotal.textContent=eur(T.total);sumHours.textContent=hmin(T.work);sumSun.textContent=eur(T.sun);sumHol.textContent=eur(T.hol);
+  perPlace.innerHTML=Object.keys(pp).length?'<table>'+Object.entries(pp).map(([id,v])=>{const p=place(id);return `<tr><td><span class="place-dot" style="background:${esc(p?.color||'#888')}"></span>${esc(p?.name||'Ohne Arbeitsplatz')}</td><td>${v.n}×</td><td>${hmin(v.work)}</td><td style="text-align:right"><b>${eur(v.total)}</b></td></tr>`}).join('')+'</table>':'<div class="muted">Noch keine Schichten in diesem Monat.</div>';
+  // Gehalt
+  const pays=S.payments.filter(p=>p.month===viewMonth);
+  payList.innerHTML=pays.length?'<table>'+pays.map(p=>{const pl=place(p.placeId),calcP=pp[p.placeId||'-']?.total||0,diff=p.type==='brutto'?(+p.amount-calcP):null;
+    return `<tr><td><span class="place-dot" style="background:${esc(pl?.color||'#888')}"></span>${esc(pl?.name||'Allgemein')}<div class="muted">${p.type==='brutto'?'Brutto':'Netto'}${p.note?' · '+esc(p.note):''}</div></td><td style="text-align:right"><b>${eur(p.amount)}</b>${diff!=null&&calcP?`<div class="${Math.abs(diff)<0.5?'muted':diff>0?'pos':'neg'}" style="font-size:12px">${diff>=0?'+':''}${eur(diff)} zur Berechnung</div>`:''}</td><td style="width:30px"><button class="sm del" onclick="delPay('${p.id}')">✕</button></td></tr>`}).join('')+'</table>'
+    :'<div class="muted">Für '+title+' noch nichts eingetragen.</div>';
+  // Jahr
+  yTitle.textContent='Jahr '+viewYear;const mode=yMode.value;let Y={work:0,total:0,paid:0};const yp={};
+  const months=[...Array(12)].map((_,i)=>{const ym=viewYear+'-'+String(i+1).padStart(2,'0'),t=monthStats(ym);Y.work+=t.work;Y.total+=t.total;Y.paid+=t.paid;
+    for(const id in t.byPlace){const b=t.byPlace[id];const a=yp[id]=yp[id]||{work:0,total:0,n:0,paid:0};for(const k in a)a[k]+=b[k]}return {ym,i,t}});
+  yHours.textContent=hmin(Y.work);yCalc.textContent=eur(Y.total);yPaid.textContent=eur(Y.paid);
+  const mx=Math.max(1,...months.map(m=>mode==='money'?Math.max(m.t.total,m.t.paid):m.t.work));
+  yBars.innerHTML=months.map(m=>{const cur=m.ym===viewMonth?'cur':'';const tip=`${MON[m.i]}: ${hmin(m.t.work)} · ${eur(m.t.total)} berechnet · ${eur(m.t.paid)} erhalten`;
+    const bars=mode==='money'?`<div class="pair"><div class="bar" style="height:${m.t.total/mx*100}%"></div><div class="bar paid" style="height:${m.t.paid/mx*100}%"></div></div>`:`<div class="pair"><div class="bar" style="height:${m.t.work/mx*100}%;background:var(--sun)"></div></div>`;
+    return `<div class="col ${cur}" title="${esc(tip)}" onclick="goMonth('${m.ym}')">${bars}<div class="lbl">${MON[m.i].slice(0,3)}</div></div>`}).join('');
+  yLegend.innerHTML=mode==='money'?'<span><i style="background:var(--acc)"></i>berechnet</span><span><i style="background:var(--ok)"></i>erhalten</span>':'<span><i style="background:var(--sun)"></i>Stunden</span>';
+  const act=months.filter(m=>m.t.n||m.t.paid);
+  yTable.innerHTML=act.length?'<table><tr><th>Monat</th><th>Schichten</th><th>Std.</th><th>Berechnet</th><th>Erhalten</th><th>Diff.</th></tr>'+act.map(m=>{const d=m.t.paid?m.t.paid-m.t.total:null;
+    return `<tr style="cursor:pointer" onclick="goMonth('${m.ym}')"><td>${MON[m.i].slice(0,3)}</td><td>${m.t.n}</td><td>${hmin(m.t.work)}</td><td>${eur(m.t.total)}</td><td>${m.t.paid?eur(m.t.paid):'–'}</td><td class="${d==null?'muted':d>=0?'pos':'neg'}">${d==null?'–':(d>=0?'+':'')+eur(d)}</td></tr>`}).join('')+
+    `<tr><th>Σ</th><th>${act.reduce((a,m)=>a+m.t.n,0)}</th><th>${hmin(Y.work)}</th><th>${eur(Y.total)}</th><th>${eur(Y.paid)}</th><th></th></tr></table>`+
+    `<p class="muted">Ø pro Monat mit Arbeit: ${hmin(Y.work/Math.max(1,act.filter(m=>m.t.n).length))} · ${eur(Y.total/Math.max(1,act.filter(m=>m.t.n).length))}</p>`
+    :'<div class="empty">Keine Daten in '+viewYear+'.</div>';
+  yPlaces.innerHTML=Object.keys(yp).length?'<table><tr><th>Arbeitsplatz</th><th>Std.</th><th>Berechnet</th><th>Erhalten</th></tr>'+Object.entries(yp).map(([id,v])=>{const p=place(id);return `<tr><td><span class="place-dot" style="background:${esc(p?.color||'#888')}"></span>${esc(p?.name||'Ohne/Allgemein')}</td><td>${hmin(v.work)}</td><td>${eur(v.total)}</td><td>${v.paid?eur(v.paid):'–'}</td></tr>`}).join('')+'</table>':'<div class="muted">–</div>';
+  // Nächste Schichten
+  const today=iso(new Date()),tom=iso(new Date(Date.now()+864e5));
+  const up=S.shifts.filter(s=>s.date>=today).sort((a,b)=>(a.date+(a.planStart||a.start||'')).localeCompare(b.date+(b.planStart||b.start||''))).slice(0,5);
+  upcoming.innerHTML=up.length?up.map((s,i)=>(s.date===today?'<div class="muted">Heute</div>':s.date===tom?'<div class="muted">Morgen</div>':'')+shiftCard(s,i===0?'next':'')).join(''):'<div class="empty">Keine kommenden Schichten. Lade einen Plan hoch oder trag eine ein.</div>';
+  // Feiertage
+  const hm=Object.entries(holidays(y)).filter(([d])=>d.startsWith(viewMonth)).sort();
+  monthHol.innerHTML=hm.length?hm.map(([d,n])=>`${WD[parseIso(d).getDay()]}, ${parseIso(d).getDate()}. – ${esc(n)}`).join('<br>'):'Keine Feiertage.';
+  // Liste
+  shiftList.innerHTML=ms.length?ms.map(s=>shiftCard(s)).join(''):'<div class="empty">Keine Schichten im '+title+'.</div>';
+  // Arbeitsplätze
+  placeList.innerHTML=S.places.length?S.places.map(p=>`<div class="row" style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <input type="color" value="${esc(p.color)}" style="width:44px;height:40px;padding:3px" onchange="updPlace('${p.id}','color',this.value)">
+    <input value="${esc(p.name)}" style="flex:2;min-width:120px" onchange="updPlace('${p.id}','name',this.value)">
+    <input type="number" step="0.01" value="${esc(p.rate)}" style="flex:1;min-width:80px" onchange="updPlace('${p.id}','rate',+this.value)"><span class="muted">€/h</span>
+    <button class="sm del" onclick="delPlace('${p.id}')">✕</button></div>`).join(''):'<div class="empty">Noch kein Arbeitsplatz. Leg unten einen an, damit der Lohn berechnet wird.</div>';
+  const opts='<option value="">– kein Arbeitsplatz –</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)} (${eur(p.rate)}/h)</option>`).join('');
+  const kp=payPlace.value;payPlace.innerHTML='<option value="">Allgemein / alle</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');payPlace.value=kp||S.places[0]?.id||'';
+  const keep=pPlace.value;pPlace.innerHTML=opts;pPlace.value=keep||S.places[0]?.id||'';
+  // Einstellungen
+  sSun.value=S.settings.sunPct;sHol.value=S.settings.holPct;sEaster.checked=S.settings.easterSun;pName.value=S.settings.planName;
+  if(!pYear.value)pYear.value=new Date().getFullYear();
+}
+
+/* ---------- Arbeitsplätze ---------- */
+function addPlace(){const n=nPlace.value.trim();if(!n)return alert('Name fehlt');S.places.push({id:uid(),name:n,rate:+nRate.value||0,color:nColor.value});nPlace.value=nRate.value='';save();render()}
+function updPlace(id,k,v){const p=place(id);if(p){p[k]=v;save();render()}}
+function delPlace(id){if(!confirm('Arbeitsplatz löschen? Die Schichten bleiben, aber ohne Lohn.'))return;S.places=S.places.filter(p=>p.id!==id);save();render()}
+
+/* ---------- Schicht bearbeiten ---------- */
+let editId=null;
+function openShift(id){
+  editId=id||null;const s=id?S.shifts.find(x=>x.id===id):{date:viewMonth===iso(new Date()).slice(0,7)?iso(new Date()):viewMonth+'-01',placeId:S.places[0]?.id||'',pause:0};
+  fPlace.innerHTML='<option value="">– kein Arbeitsplatz –</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  fDate.value=s.date;fPlace.value=s.placeId||'';fPS.value=s.planStart||'';fPE.value=s.planEnd||'';fS.value=s.start||'';fE.value=s.end||'';fPause.value=s.pause||0;fNote.value=s.note||'';
+  mHead.textContent=id?'Schicht bearbeiten':'Neue Schicht';fDel.style.display=id?'':'none';
+  modal.classList.add('on');preview();
+}
+function formShift(){return {date:fDate.value,placeId:fPlace.value,planStart:fPS.value,planEnd:fPE.value,start:fS.value,end:fE.value,pause:+fPause.value||0,note:fNote.value}}
+function preview(){const c=calc(formShift());fPrev.innerHTML=c?`<div class="row" style="justify-content:space-between"><span>${hmin(c.work)} × ${eur(c.rate)}</span><b>${eur(c.base)}</b></div>`+
+  (c.sun?`<div class="row" style="justify-content:space-between;color:var(--sun)"><span>Sonntag +${S.settings.sunPct}% (${hmin(c.sunMin)})</span><b>+${eur(c.sun)}</b></div>`:'')+
+  (c.hol?`<div class="row" style="justify-content:space-between;color:var(--hol)"><span>${esc(c.hols.join(', '))} +${S.settings.holPct}% (${hmin(c.holMin)})</span><b>+${eur(c.hol)}</b></div>`:'')+
+  `<div class="row sec" style="justify-content:space-between;font-size:17px"><span>Gesamt</span><b style="color:var(--ok)">${eur(c.total)}</b></div>`+
+  (c.actual?'':'<div class="muted">Gerechnet mit Plan-Zeiten. Trag die echten Zeiten ein, wenn du fertig bist.</div>')
+  :'<span class="muted">Start- und Endzeit eintragen.</span>'}
+function saveShift(){const f=formShift();if(!f.date)return alert('Datum fehlt');
+  if(editId){Object.assign(S.shifts.find(x=>x.id===editId),f)}else S.shifts.push({id:uid(),source:'manual',...f});
+  viewMonth=f.date.slice(0,7);save();closeShift();render()}
+function delShift(){if(!confirm('Schicht löschen?'))return;S.shifts=S.shifts.filter(x=>x.id!==editId);save();closeShift();render()}
+function closeShift(){modal.classList.remove('on')}
+
+/* ---------- Plan einlesen ---------- */
+const TIME_RE=/(\d{1,2})[:.](\d{2})\s*(?:-|–|—|bis)\s*(\d{1,2})[:.](\d{2})/i;
+const TIME_SHORT=/^\s*(\d{1,2})\s*(?:-|–|bis)\s*(\d{1,2})\s*(?:uhr)?\s*$/i;
+const DATE_RE=/(\d{1,2})\.(\d{1,2})\.(\d{2,4})?/;
+const OFF_RE=/^(frei|x|-|–|\/|u|ul|urlaub|k|krank|ft|feiertag|0|bs|berufsschule|schule)$/i;
+const hm2=(h,m)=>String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+function cellStr(v){if(v==null)return'';if(v instanceof Date){return v.getFullYear()<1950?hm2(v.getHours(),v.getMinutes()):iso(v).split('-').reverse().join('.')}
+  if(typeof v==='number'&&v>0&&v<1){const m=Math.round(v*1440);return hm2(Math.floor(m/60)%24,m%60)}return String(v).trim()}
+function parseDate(v,year){
+  if(v instanceof Date)return v.getFullYear()<1950?null:iso(v);
+  const t=String(v??'');if(TIME_RE.test(t))return null;const m=t.match(DATE_RE);if(!m)return null;
+  let d=+m[1],mo=+m[2],y=m[3]?+m[3]:year;if(y<100)y+=2000;if(mo<1||mo>12||d<1||d>31)return null;return iso(new Date(y,mo-1,d));
+}
+function singleTime(v){const t=cellStr(v);const m=t.match(/^(\d{1,2})[:.](\d{2})(?:\s*uhr)?$/i);return m&&+m[1]<=24&&+m[2]<60?hm2(+m[1]%24,+m[2]):null}
+function parseShiftCell(t){
+  t=String(t??'').trim();if(!t)return null;
+  let m=t.match(TIME_RE);if(m&&+m[1]<=24&&+m[3]<=24)return {start:hm2(+m[1]%24,+m[2]),end:hm2(+m[3]%24,+m[4])};
+  m=t.match(TIME_SHORT);if(m&&+m[1]<=24&&+m[2]<=24)return {start:hm2(+m[1]%24,0),end:hm2(+m[2]%24,0)};
+  if(OFF_RE.test(t))return {off:t};
+  if(t.length<=12&&!DATE_RE.test(t))return {code:t};
+  return null;
+}
+function nameMatch(txt){const w=(S.settings.planName||'').toLowerCase().split(/[\s,]+/).filter(Boolean);if(!w.length)return false;const l=String(txt).toLowerCase();return w.every(x=>l.includes(x))}
+function parseMatrix(rows,year){
+  const out=[];
+  for(let r=0;r<rows.length;r++){const row=rows[r]||[];
+    for(let c=0;c<row.length;c++){if(!nameMatch(cellStr(row[c])))continue;
+      // 1) Liste: Datum steht in derselben Zeile
+      const dOwn=row.map((v,j)=>j!==c?parseDate(v,year):null).find(Boolean);
+      if(dOwn){let p=null;for(let j=0;j<row.length;j++){if(j===c)continue;const q=parseShiftCell(cellStr(row[j]));if(q&&q.start){p=q;break}}
+        if(!p){const ts=row.map(singleTime).filter(Boolean);if(ts.length>=2)p={start:ts[0],end:ts[1]}}
+        if(!p){const q=parseShiftCell(row.map(cellStr).join(' '));if(q&&q.start)p=q}
+        if(p)out.push({date:dOwn,...p});continue}
+      // 2) Tabelle: Name links, Daten als Spaltenköpfe oben
+      let done=false;
+      for(let h=r-1;h>=0&&h>=r-60;h--){const hr=rows[h]||[],cols=[];hr.forEach((v,j)=>{const d=parseDate(v,year);if(d)cols.push([j,d])});
+        if(cols.length>=2){cols.forEach(([j,d])=>{const p=parseShiftCell(cellStr(row[j]));if(p)out.push({date:d,...p})});done=true;break}}
+      if(done)continue;
+      // 3) Tabelle: Name oben, Daten als Zeilen
+      for(let k=r+1;k<rows.length&&k<r+400;k++){const rr=rows[k]||[];const d=rr.map((v,j)=>j!==c?parseDate(v,year):null).find(Boolean);if(!d)continue;const p=parseShiftCell(cellStr(rr[c]));if(p)out.push({date:d,...p})}
+    }
+  }
+  const seen={};return out.filter(x=>{const k=x.date;if(seen[k]){if(!seen[k].start&&x.start)Object.assign(seen[k],x);return false}seen[k]=x;return true}).sort((a,b)=>a.date.localeCompare(b.date));
+}
+function loadScript(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(new Error('Konnte '+src+' nicht laden (Internet?)'));document.head.appendChild(s)})}
+async function readSheet(file){
+  if(!window.XLSX)await loadScript('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js');
+  const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});let rows=[];
+  wb.SheetNames.forEach(n=>{rows=rows.concat(XLSX.utils.sheet_to_json(wb.Sheets[n],{header:1,raw:true,defval:''}),[[]])});return rows;
+}
+async function readPdf(file){
+  if(!window.pdfjsLib){await loadScript('https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js');pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'}
+  const pdf=await pdfjsLib.getDocument({data:await file.arrayBuffer()}).promise,year=+pYear.value;let rows=[];
+  for(let p=1;p<=pdf.numPages;p++){
+    const tc=await(await pdf.getPage(p)).getTextContent();
+    const items=tc.items.filter(i=>i.str.trim()).map(i=>({x:i.transform[4]+(i.width||0)/2,y:i.transform[5],s:i.str.trim()}));
+    rows=rows.concat(itemsToRows(items,3,year),[[]]);
+  }return rows;
+}
+/* Text-Stücke mit Position -> Tabellenzeilen (für PDF und Bilder) */
+function itemsToRows(items,tol,year){
+  const rows=[],lines=[];
+  items.sort((a,b)=>b.y-a.y).forEach(it=>{const L=lines.find(l=>Math.abs(l.y-it.y)<tol);L?L.items.push(it):lines.push({y:it.y,items:[it]})});
+  let grid=null;
+  lines.forEach(L=>{L.items.sort((a,b)=>a.x-b.x);
+    const dateItems=L.items.filter(i=>parseDate(i.s,year));
+    if(dateItems.length>=2){grid=dateItems.map(i=>i.x);rows.push(['',...dateItems.map(i=>i.s)]);return}
+    if(grid){const gap=grid.length>1?(grid[1]-grid[0])/2:40,cells=Array(grid.length+1).fill('');
+      L.items.forEach(i=>{if(i.x<grid[0]-gap){cells[0]+=(cells[0]?' ':'')+i.s;return}let best=0;grid.forEach((g,k)=>{if(Math.abs(g-i.x)<Math.abs(grid[best]-i.x))best=k});cells[best+1]+=(cells[best+1]?' ':'')+i.s});
+      rows.push(cells)}else rows.push(L.items.map(i=>i.s));
+  });
+  return rows;
+}
+/* Typische Lesefehler der Texterkennung bei Uhrzeiten korrigieren */
+function fixOcr(t){return t.replace(/[\dOoIl|:.,\-–—~]{3,}/g,m=>/\d/.test(m)?m.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/[—–~]/g,'-').replace(/(\d),(\d\d)/g,'$1:$2'):m)}
+async function readImage(file){
+  if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
+  pStatus.textContent='Texterkennung wird geladen … (beim ersten Mal etwas länger)';
+  const{data}=await Tesseract.recognize(file,'deu',{logger:m=>{if(m.status==='recognizing text')pStatus.textContent='Bild wird gelesen … '+Math.round(m.progress*100)+' %'}});
+  const words=(data.words||[]).filter(w=>w.text.trim()&&w.confidence>15);
+  if(!words.length)return (data.text||'').split('\n').map(l=>[fixOcr(l)]);
+  const hs=words.map(w=>w.bbox.y1-w.bbox.y0).sort((a,b)=>a-b),mh=hs[Math.floor(hs.length/2)]||12;
+  const items=words.map(w=>({x:(w.bbox.x0+w.bbox.x1)/2,y:-(w.bbox.y0+w.bbox.y1)/2,s:fixOcr(w.text.trim())}));
+  return itemsToRows(items,mh*0.6,+pYear.value);
+}
+let found=[];
+pFile.onchange=async()=>{
+  const f=pFile.files[0];if(!f)return;
+  if(!S.settings.planName.trim()){pStatus.textContent='Bitte zuerst deinen Namen eintragen.';pFile.value='';return}
+  pStatus.textContent='Lese '+f.name+' …';pResult.classList.add('hidden');
+  try{
+    let rows;const ext=f.name.split('.').pop().toLowerCase();
+    if(f.type.startsWith('image/')||['jpg','jpeg','png','webp','heic','bmp'].includes(ext))rows=await readImage(f);
+    else if(ext==='pdf')rows=await readPdf(f);
+    else if(['xlsx','xls','ods','csv'].includes(ext))rows=await readSheet(f);
+    else if(ext==='txt')rows=(await f.text()).split(/\r?\n/).map(l=>l.split(/\t|;/));
+    else throw new Error('Dateityp nicht unterstützt. Bitte Bild, PDF oder Excel.');
+    pDebug.textContent=rows.filter(r=>r.length).slice(0,80).map(r=>r.map(cellStr).join(' | ')).join('\n');
+    found=parseMatrix(rows,+pYear.value);
+    if(!found.length){pStatus.innerHTML='Name „'+esc(S.settings.planName)+'“ gefunden? Keine Schichten erkannt. Schau unter „Erkannter Text“, wie der Plan aussieht, oder probier nur den Nachnamen.';pResult.classList.remove('hidden');pTable.innerHTML='';return}
+    pStatus.textContent=found.filter(x=>!x.off).length+' Arbeitstage gefunden.';
+    pTable.innerHTML='<table><tr><th></th><th>Datum</th><th>Plan</th></tr>'+found.map((x,i)=>{const d=parseIso(x.date),h=holidayName(x.date);
+      return `<tr style="${x.off?'opacity:.5':''}"><td><input type="checkbox" id="pc${i}" ${x.off?'':'checked'}></td><td>${WD[d.getDay()]}, ${d.toLocaleDateString('de-DE')} ${h?'<span class="badge b-hol">'+esc(h)+'</span>':d.getDay()===0?'<span class="badge b-sun">So</span>':''}</td><td><div class="row" style="flex-wrap:nowrap;gap:4px"><input type="time" id="ps${i}" value="${esc(x.start||'')}" style="padding:6px">–<input type="time" id="pe${i}" value="${esc(x.end||'')}" style="padding:6px"></div>${x.off?'<span class="muted">frei ('+esc(x.off)+')</span>':x.code?'<span class="muted">„'+esc(x.code)+'“</span>':''}</td></tr>`}).join('')+'</table>';
+    pResult.classList.remove('hidden');
+  }catch(e){pStatus.textContent='Fehler: '+e.message}
+};
+function importPlan(){
+  let n=0;found.forEach((x,i)=>{if(!document.getElementById('pc'+i)?.checked)return;
+    const ex=S.shifts.find(s=>s.date===x.date&&s.source==='plan'&&s.placeId===pPlace.value);
+    const data={planStart:document.getElementById('ps'+i).value,planEnd:document.getElementById('pe'+i).value,code:x.code||''};
+    if(ex)Object.assign(ex,data);else S.shifts.push({id:uid(),date:x.date,placeId:pPlace.value,start:'',end:'',pause:0,note:'',source:'plan',...data});n++});
+  save();if(found[0])viewMonth=found[0].date.slice(0,7);pStatus.textContent=n+' Schichten übernommen ✔';pResult.classList.add('hidden');pFile.value='';render();
+}
+
+/* ---------- Backup / Demo ---------- */
+function exportData(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));a.download='schichtrechner-backup-'+iso(new Date())+'.json';a.click()}
+function importData(f){if(!f)return;f.text().then(t=>{try{const d=JSON.parse(t);if(!d.shifts)throw 0;S={...fresh(),...d};save();render();alert('Backup geladen')}catch(e){alert('Keine gültige Backup-Datei')}})}
+function loadDemo(){
+  const a={id:uid(),name:'Aushilfe Café',rate:13.9,color:'#4f8cff'},b={id:uid(),name:'Lager',rate:15,color:'#3ecf8e'};
+  S.places.push(a,b);const y=new Date().getFullYear(),m=new Date().getMonth();
+  const add=(d,pid,ps,pe,s,e,pause)=>S.shifts.push({id:uid(),date:iso(new Date(y,m,d)),placeId:pid,planStart:ps,planEnd:pe,start:s,end:e,pause,note:'',source:ps?'plan':'manual'});
+  add(3,a.id,'16:00','22:00','15:45','22:30',0);add(6,a.id,'10:00','18:00','10:00','18:20',30);add(13,b.id,'','','08:00','14:00',0);
+  add(20,a.id,'22:00','02:00','22:00','02:15',0);add(25,a.id,'10:00','16:00','','',0);add(28,a.id,'17:00','23:00','','',0);
+  for(let k=1;k<=4;k++){const dt=new Date(y,m-k,1);[[4,a.id,'16:00','22:00'],[9,a.id,'10:00','18:00'],[15,b.id,'08:00','14:00'],[21,a.id,'17:00','23:00'],[k%2?7:14,a.id,'12:00','18:00']].forEach(([d,pid,s,e])=>S.shifts.push({id:uid(),date:iso(new Date(dt.getFullYear(),dt.getMonth(),d)),placeId:pid,planStart:s,planEnd:e,start:s,end:e,pause:d===9?30:0,note:'',source:'plan'}));
+    S.payments.push({id:uid(),month:iso(dt).slice(0,7),placeId:a.id,amount:+(300+k*37.5).toFixed(2),type:'netto',note:'Überweisung'},{id:uid(),month:iso(dt).slice(0,7),placeId:b.id,amount:90,type:'brutto',note:'Abrechnung'})}
+  save();viewMonth=iso(new Date()).slice(0,7);viewYear=new Date().getFullYear();render();
+}
+init();
+</script>
+</body>
+</html>
