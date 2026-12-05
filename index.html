@@ -155,7 +155,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
       <h2>📄 Arbeitsplan hochladen</h2>
       <p class="muted" style="margin-top:0">Foto/Screenshot, PDF, Excel oder CSV. Die Seite sucht deinen Namen und liest deine Schichten raus. Bilder werden direkt auf deinem Gerät gelesen und nicht hochgeladen. Tipp: Foto gerade und scharf machen, PDF/Excel klappt am zuverlässigsten.</p>
       <div class="grid2">
-        <div><label>Dein Name im Plan</label><input id="pName" placeholder="z. B. Welsch" oninput="S.settings.planName=this.value;save()"></div>
+        <div><label>Dein Name im Plan (wird gemerkt)</label><input id="pName" placeholder="z. B. Jan" oninput="S.settings.planName=this.value;save()"></div>
         <div><label>Jahr (falls Plan ohne Jahr)</label><input id="pYear" type="number"></div>
       </div>
       <div class="sec"><label>Arbeitsplatz für diese Schichten</label><select id="pPlace"></select></div>
@@ -233,6 +233,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
     <p class="muted" style="margin-top:0">Melde dich an. Deine Daten siehst und änderst nur du.</p>
     <label>E-Mail</label><input id="lEmail" type="email" autocomplete="email">
     <label class="sec">Passwort (mind. 6 Zeichen)</label><input id="lPass" type="password" autocomplete="current-password" onkeydown="if(event.key==='Enter')doLogin(false)">
+    <label class="sec">Dein Name im Dienstplan (nur beim Registrieren)</label><input id="lName" placeholder="so wie er im Plan steht, z. B. Jan">
     <div class="row sec"><button class="pri" style="flex:1" onclick="doLogin(false)">Anmelden</button><button style="flex:1" onclick="doLogin(true)">Registrieren</button></div>
     <button class="sm sec" style="background:none;border:0;color:var(--mut)" onclick="doReset()">Passwort vergessen?</button>
     <div id="lMsg" class="muted sec"></div>
@@ -305,10 +306,12 @@ async function init(){
   if(session)await afterLogin(session.user);else showLogin();
 }
 function showLogin(){loginBox.classList.add('on');render()}
-async function afterLogin(u){user=u;LS='schichtrechner_v1_'+u.id;who.textContent=u.email;loginBox.classList.remove('on');await cloudLoad();render()}
+async function afterLogin(u){user=u;LS='schichtrechner_v1_'+u.id;who.textContent=u.email;loginBox.classList.remove('on');await cloudLoad();
+  if(!S.settings.planName){const n=(u.user_metadata&&u.user_metadata.plan_name)||lName.value.trim();if(n){S.settings.planName=n;save()}}
+  render()}
 async function doLogin(reg){const e=lEmail.value.trim(),p=lPass.value;if(!e||!p){lMsg.textContent='E-Mail und Passwort eingeben.';return}
   lMsg.textContent='…';const redirect=location.href.split('#')[0].split('?')[0];
-  const r=reg?await sb.auth.signUp({email:e,password:p,options:{emailRedirectTo:redirect}}):await sb.auth.signInWithPassword({email:e,password:p});
+  const r=reg?await sb.auth.signUp({email:e,password:p,options:{emailRedirectTo:redirect,data:{plan_name:lName.value.trim()}}}):await sb.auth.signInWithPassword({email:e,password:p});
   if(r.error){lMsg.textContent='Fehler: '+r.error.message;return}
   if(reg&&!r.data.session){lMsg.textContent='Fast fertig: Wir haben dir eine Mail geschickt. Link anklicken, dann hier anmelden.';return}
   lPass.value='';lMsg.textContent='';await afterLogin(r.data.user)}
@@ -475,7 +478,8 @@ function delShift(){if(!confirm('Schicht löschen?'))return;S.shifts=S.shifts.fi
 function closeShift(){modal.classList.remove('on')}
 
 /* ---------- Plan einlesen ---------- */
-const TIME_RE=/(\d{1,2})[:.](\d{2})\s*(?:-|–|—|bis)\s*(\d{1,2})[:.](\d{2})/i;
+const TIME_RE=/(\d{1,2})[:.](\d{2})\s*(?:-|–|—|bis)?\s*(\d{1,2})[:.](\d{2})/i;
+let PARSE_REF=null; // Monat des ersten Datums im Plan, für Jahreswechsel
 const TIME_SHORT=/^\s*(\d{1,2})\s*(?:-|–|bis)\s*(\d{1,2})\s*(?:uhr)?\s*$/i;
 const DATE_RE=/(\d{1,2})\.(\d{1,2})\.(\d{2,4})?/;
 const OFF_RE=/^(frei|x|-|–|\/|u|ul|urlaub|k|krank|ft|feiertag|0|bs|berufsschule|schule)$/i;
@@ -484,8 +488,11 @@ function cellStr(v){if(v==null)return'';if(v instanceof Date){return v.getFullYe
   if(typeof v==='number'&&v>0&&v<1){const m=Math.round(v*1440);return hm2(Math.floor(m/60)%24,m%60)}return String(v).trim()}
 function parseDate(v,year){
   if(v instanceof Date)return v.getFullYear()<1950?null:iso(v);
-  const t=String(v??'');if(TIME_RE.test(t))return null;const m=t.match(DATE_RE);if(!m)return null;
-  let d=+m[1],mo=+m[2],y=m[3]?+m[3]:year;if(y<100)y+=2000;if(mo<1||mo>12||d<1||d>31)return null;return iso(new Date(y,mo-1,d));
+  const t=String(v??'');if(TIME_RE.test(t))return null;
+  const m=t.match(/(?<![\d.])(\d{1,2})\.(\d{1,2})\.(\d{2,4})?/)||t.match(/(?<![\d.:,])(\d{1,2})\.(\d{2})(?![\d.:,])/);if(!m)return null;
+  let d=+m[1],mo=+m[2],y=m[3]?+m[3]:year;if(y<100)y+=2000;if(mo<1||mo>12||d<1||d>31)return null;
+  if(!m[3]){if(PARSE_REF==null)PARSE_REF=mo;if(mo<PARSE_REF-6)y++;else if(mo>PARSE_REF+6)y--}
+  return iso(new Date(y,mo-1,d));
 }
 function singleTime(v){const t=cellStr(v);const m=t.match(/^(\d{1,2})[:.](\d{2})(?:\s*uhr)?$/i);return m&&+m[1]<=24&&+m[2]<60?hm2(+m[1]%24,+m[2]):null}
 function parseShiftCell(t){
@@ -496,11 +503,14 @@ function parseShiftCell(t){
   if(t.length<=12&&!DATE_RE.test(t))return {code:t};
   return null;
 }
-function nameMatch(txt){const w=(S.settings.planName||'').toLowerCase().split(/[\s,]+/).filter(Boolean);if(!w.length)return false;const l=String(txt).toLowerCase();return w.every(x=>l.includes(x))}
-function parseMatrix(rows,year){
+function nameWords(){return (S.settings.planName||'').toLowerCase().split(/[\s,]+/).filter(w=>w.length>=2)}
+function hasWord(w,l){return new RegExp('(^|[^a-zäöüß])'+w.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-zäöüß])','i').test(l)}
+/* strict: alle Wörter des Namens müssen vorkommen; loose: eins reicht (z. B. nur Vorname im Plan) */
+function nameMatch(txt,loose){const w=nameWords();if(!w.length)return false;const l=String(txt).toLowerCase();return loose?w.some(x=>x.length>=3&&hasWord(x,l)):w.every(x=>hasWord(x,l))}
+function parseMatrix(rows,year,loose){
   const out=[];
   for(let r=0;r<rows.length;r++){const row=rows[r]||[];
-    for(let c=0;c<row.length;c++){if(!nameMatch(cellStr(row[c])))continue;
+    for(let c=0;c<row.length;c++){if(!nameMatch(cellStr(row[c]),loose))continue;
       // 1) Liste: Datum steht in derselben Zeile
       const dOwn=row.map((v,j)=>j!==c?parseDate(v,year):null).find(Boolean);
       if(dOwn){let p=null;for(let j=0;j<row.length;j++){if(j===c)continue;const q=parseShiftCell(cellStr(row[j]));if(q&&q.start){p=q;break}}
@@ -510,7 +520,9 @@ function parseMatrix(rows,year){
       // 2) Tabelle: Name links, Daten als Spaltenköpfe oben
       let done=false;
       for(let h=r-1;h>=0&&h>=r-60;h--){const hr=rows[h]||[],cols=[];hr.forEach((v,j)=>{const d=parseDate(v,year);if(d)cols.push([j,d])});
-        if(cols.length>=2){cols.forEach(([j,d])=>{const p=parseShiftCell(cellStr(row[j]));if(p)out.push({date:d,...p})});done=true;break}}
+        if(cols.length>=2){cols.forEach(([j,d])=>{let p=parseShiftCell(cellStr(row[j]));
+          if(!p||!p.start){const a=singleTime(row[j])||singleTime(row[j+1]),b=singleTime(row[j])?singleTime(row[j+1]):singleTime(row[j+2]);if(a&&b)p={start:a,end:b}}
+          if(p)out.push({date:d,...p})});done=true;break}}
       if(done)continue;
       // 3) Tabelle: Name oben, Daten als Zeilen
       for(let k=r+1;k<rows.length&&k<r+400;k++){const rr=rows[k]||[];const d=rr.map((v,j)=>j!==c?parseDate(v,year):null).find(Boolean);if(!d)continue;const p=parseShiftCell(cellStr(rr[c]));if(p)out.push({date:d,...p})}
@@ -549,41 +561,199 @@ function itemsToRows(items,tol,year){
 }
 /* Typische Lesefehler der Texterkennung bei Uhrzeiten korrigieren */
 function fixOcr(t){return t.replace(/[\dOoIl|:.,\-–—~]{3,}/g,m=>/\d/.test(m)?m.replace(/[Oo]/g,'0').replace(/[Il|]/g,'1').replace(/[—–~]/g,'-').replace(/(\d),(\d\d)/g,'$1:$2'):m)}
-async function readImage(file){
+/* ---------- Texterkennung (tesseract.js) ---------- */
+let ocrWorker=null,ocrPsm=null;
+async function getWorker(){
   if(!window.Tesseract)await loadScript('https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js');
-  pStatus.textContent='Texterkennung wird geladen … (beim ersten Mal etwas länger)';
-  const{data}=await Tesseract.recognize(file,'deu',{logger:m=>{if(m.status==='recognizing text')pStatus.textContent='Bild wird gelesen … '+Math.round(m.progress*100)+' %'}});
-  const words=(data.words||[]).filter(w=>w.text.trim()&&w.confidence>15);
-  if(!words.length)return (data.text||'').split('\n').map(l=>[fixOcr(l)]);
-  const hs=words.map(w=>w.bbox.y1-w.bbox.y0).sort((a,b)=>a-b),mh=hs[Math.floor(hs.length/2)]||12;
-  const items=words.map(w=>({x:(w.bbox.x0+w.bbox.x1)/2,y:-(w.bbox.y0+w.bbox.y1)/2,s:fixOcr(w.text.trim())}));
-  return itemsToRows(items,mh*0.6,+pYear.value);
+  if(!ocrWorker){pStatus.textContent='Texterkennung wird geladen … (beim ersten Mal etwas länger)';ocrWorker=await Tesseract.createWorker('deu');ocrPsm=null}
+  return ocrWorker;
+}
+async function ocrCanvas(cv,psm){
+  const w=await getWorker();if(ocrPsm!==psm){await w.setParameters({tessedit_pageseg_mode:String(psm)});ocrPsm=psm}
+  const{data}=await w.recognize(cv);
+  return (data.words||[]).filter(x=>x.text.trim()&&x.confidence>0).map(x=>({s:fixOcr(x.text.trim()),x:(x.bbox.x0+x.bbox.x1)/2,y:(x.bbox.y0+x.bbox.y1)/2,h:x.bbox.y1-x.bbox.y0,conf:x.confidence}));
+}
+function loadImg(file){return new Promise((res,rej)=>{const im=new Image();im.onload=()=>res(im);im.onerror=()=>rej(new Error('Bild konnte nicht geöffnet werden. Bitte als Screenshot (PNG/JPG) hochladen.'));im.src=URL.createObjectURL(file)})}
+/* Fallback: ganzes Bild auf einmal lesen (für Fotos ohne klare Tabellenlinien) */
+async function readImage(file){
+  const im=await loadImg(file),sc=Math.min(2,2400/im.width),c=document.createElement('canvas');
+  c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+  pStatus.textContent='Bild wird gelesen …';
+  const words=await ocrCanvas(c,3);
+  if(!words.length)return [];
+  const hs=words.map(w=>w.h).sort((a,b)=>a-b),mh=hs[Math.floor(hs.length/2)]||12;
+  return itemsToRows(words.map(w=>({x:w.x,y:-w.y,s:w.s})),mh*0.6,+pYear.value);
+}
+/* Tabellen-Screenshot (z. B. Excel-Dienstplan): Zeilen über die Tabellenlinien finden,
+   Namensspalte Zeile für Zeile lesen, dann nur die eigenen Zeilen genau auslesen. */
+async function readTableImage(file,year){
+  const im=await loadImg(file),sc=Math.min(1,2000/im.width),W=Math.round(im.width*sc),H=Math.round(im.height*sc);
+  const cv=document.createElement('canvas');cv.width=W;cv.height=H;const cx=cv.getContext('2d');cx.drawImage(im,0,0,W,H);
+  const px=cx.getImageData(0,0,W,H).data,G=new Uint8Array(W*H);
+  for(let i=0,j=0;i<G.length;i++,j+=4)G[i]=(px[j]*299+px[j+1]*587+px[j+2]*114)/1000;
+  // Tabellenbereich (helle Spalten)
+  let x0=0,x1=W-1;{const cm=[];for(let x=0;x<W;x++){let t=0;for(let y=0;y<H;y+=2)t+=G[y*W+x];cm.push(t/Math.ceil(H/2))}
+    const xs=cm.map((v,x)=>v>120?x:-1).filter(x=>x>=0);if(xs.length>W*0.3){x0=xs[0];x1=xs[xs.length-1]}}
+  const tw=x1-x0;
+  // horizontale Linien
+  const dark=[];for(let y=0;y<H;y++){let n=0;for(let x=x0;x<x1;x++)if(G[y*W+x]<140)n++;dark.push(n/tw)}
+  const lines=[];dark.forEach((f,y)=>{if(f>0.5){const l=lines[lines.length-1];if(l&&y-l[1]<=2)l[1]=y;else lines.push([y,y])}});
+  const ys=[0,...lines.map(l=>(l[0]+l[1])>>1),H],bands=[];
+  for(let i=0;i<ys.length-1;i++)if(ys[i+1]-ys[i]>12)bands.push([ys[i],ys[i+1]]);
+  if(bands.length<6)return null;
+  // Namensspalte
+  let namew=Math.round(tw*0.12);
+  for(let x=Math.round(tw*0.05);x<tw*0.35;x++){let n=0;for(let y=0;y<H;y++)if(G[y*W+x0+x]<110)n++;if(n/H>0.3){namew=x;break}}
+  const crop=(a,b,L,R,scale=3)=>{
+    a=Math.max(0,a);b=Math.min(H,b);L=Math.max(0,L);R=Math.min(W,R);const w=R-L,h=b-a,pad=20;
+    let mn=255,mx=0;for(let y=a;y<b;y++)for(let x=L;x<R;x++){const v=G[y*W+x];if(v<mn)mn=v;if(v>mx)mx=v}
+    const rng=Math.max(1,mx-mn),s=document.createElement('canvas');s.width=w;s.height=h;const sx=s.getContext('2d'),id=sx.createImageData(w,h);
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){const v=(G[(y+a)*W+x+L]-mn)*255/rng,k=(y*w+x)*4;id.data[k]=id.data[k+1]=id.data[k+2]=v;id.data[k+3]=255}
+    sx.putImageData(id,0,0);const c=document.createElement('canvas');c.width=w*scale+2*pad;c.height=h*scale+2*pad;
+    const ctx=c.getContext('2d'),W2=w*scale,H2=h*scale;ctx.imageSmoothingQuality='high';ctx.drawImage(s,pad,pad,W2,H2);
+    // Rand mit den Randpixeln auffüllen (weißer Rand verschlechtert die Erkennung deutlich)
+    ctx.drawImage(c,pad,pad,1,H2,0,pad,pad,H2);ctx.drawImage(c,pad+W2-1,pad,1,H2,pad+W2,pad,pad,H2);
+    ctx.drawImage(c,0,pad,c.width,1,0,0,c.width,pad);ctx.drawImage(c,0,pad+H2-1,c.width,1,0,pad+H2,c.width,pad);
+    return {c,toX:v=>(v-pad)/scale+L-(x0+namew)};
+  };
+  const ocrRow=async(a,b,L,R)=>{const r=crop(a+2,b-2,L,R);return (await ocrCanvas(r.c,6)).map(w=>({s:w.s,x:r.toX(w.x)}))};
+  // 1) Namensspalte lesen
+  const nameTxt=[];
+  for(let i=0;i<bands.length;i++){
+    pStatus.textContent=`Suche „${S.settings.planName}“ im Plan … ${i+1}/${bands.length}`;
+    const[a,b]=bands[i],m=Math.max(2,Math.round((b-a)*0.07));
+    nameTxt.push((await ocrCanvas(crop(a+m,b-m,x0+4,x0+namew-3).c,6)).map(w=>w.s).join(' '));
+  }
+  let hits=nameTxt.map((t,i)=>nameMatch(t)?i:-1).filter(i=>i>=0);
+  if(!hits.length)hits=nameTxt.map((t,i)=>nameMatch(t,true)?i:-1).filter(i=>i>=0);
+  const debug=bands.map((b,i)=>`Zeile ${i+1}: ${nameTxt[i]}`).join('\n');
+  if(!hits.length)return {found:[],debug:'Name in keiner Zeile gefunden.\n'+debug};
+  // 2) Kopfzeile mit Daten über jeder Treffer-Zeile
+  const mainWord=t=>(t.match(/[a-zäöüß]{3,}/g)||[]).sort((p,q)=>q.length-p.length)[0]||'';
+  const labelCount={};nameTxt.forEach(t=>{const w=mainWord(t.toLowerCase());if(w)labelCount[w]=(labelCount[w]||0)+1});
+  const hdrCache={};
+  const header=async i=>{
+    for(let j=i-1;j>=0&&j>=i-20;j--){
+      const t=nameTxt[j].toLowerCase();
+      if(!/\d|woche|datum/.test(t)&&labelCount[mainWord(t)]>=2)continue; // wiederkehrende Personen-/Gruppenzeile
+      if(!(j in hdrCache)){const[a,b]=bands[j];hdrCache[j]=(await ocrRow(a,b,x0+namew,x1)).map(w=>({d:parseDate(w.s,year),x:w.x})).filter(w=>w.d)}
+      if(hdrCache[j].length>=2)return hdrCache[j];
+    }
+    return null;
+  };
+  const found=[],rowDbg=[];
+  for(const[n,i]of hits.entries()){
+    pStatus.textContent=`Lese deine Schichten … ${n+1}/${hits.length}`;
+    const g=await header(i);if(!g){rowDbg.push(`Treffer Zeile ${i+1}: keine Datumszeile darüber gefunden`);continue}
+    // Spalten aus den gefundenen Daten berechnen (fehlende Tage werden ergänzt)
+    const base=g.map(w=>w.d).sort()[0],day=d=>Math.round((parseIso(d)-parseIso(base))/864e5);
+    const X=g.map(w=>day(w.d)),Y=g.map(w=>w.x),nn=X.length,mX=X.reduce((a,b)=>a+b)/nn,mY=Y.reduce((a,b)=>a+b)/nn;
+    let k=X.reduce((t,x,q)=>t+(x-mX)*(Y[q]-mY),0)/Math.max(1e-9,X.reduce((t,x)=>t+(x-mX)**2,0));if(!(k>5))k=(tw-namew)/7;const c0=mY-k*mX;
+    const cols=[];for(let d=-7;d<=13;d++){const cxp=c0+k*d;if(cxp<-k*0.3||cxp>tw-namew+k*0.3)continue;const dt=parseIso(base);dt.setDate(dt.getDate()+d);cols.push({d:iso(dt),x:cxp})}
+    const[a,b]=bands[i];
+    let words=await ocrRow(a,b,x0+namew,x1);
+    const colOf=x=>cols.reduce((p,q)=>Math.abs(q.x-x)<Math.abs(p.x-x)?q:p);
+    const cells={};words.forEach(w=>{const c=colOf(w.x);(cells[c.d]=cells[c.d]||[]).push(w.s)});
+    const anyTime=words.some(w=>/\d[:;.]\d/.test(w.s));
+    // Spalten nachlesen, wenn die ganze Zeile schlecht lesbar war (farbige Zellen):
+    // dort wo Stunden (z. B. 8,5) stehen, aber keine sauberen Zeiten erkannt wurden.
+    for(const col of cols){
+      const txt=(cells[col.d]||[]).join(' '),hrsTok=/(?<!\d)([1-9]|1\d),\d(?!\d)/.test(fixOcr(txt)),r=decodeCell(txt);
+      if(anyTime&&!hrsTok&&!(r&&r.unsure))continue;
+      if(r&&!r.unsure)continue;
+      const L=Math.round(x0+namew+col.x-k/2)+4,R=Math.round(x0+namew+col.x+k/2);
+      // nur die obere Zeile der Zelle (Uhrzeiten), mit Abstand zu den Rahmenlinien
+      const tc=crop(Math.round(a+(b-a)*0.09),Math.round(a+(b-a)*0.52),L,R);
+      const top=(await ocrCanvas(tc.c,6)).map(w=>w.s).join(' ');
+      if(!/\d[:;.]\d/.test(top)&&!anyTime&&!hrsTok)continue;
+      const bottom=hrsTok?txt.replace(/\d{1,4}[:;.]?\d{0,2}(?![,\d])/g,' '):(await ocrCanvas(crop(Math.round(a+(b-a)*0.5),Math.round(b-(b-a)*0.06),L,R).c,6)).map(w=>w.s).join(' ');
+      const t2=top+' '+bottom,r2=decodeCell(t2);
+      if(r2&&(!r||r.unsure||!r2.unsure))cells[col.d]=[t2];
+    }
+    rowDbg.push(`Treffer Zeile ${i+1} („${nameTxt[i]}“), Woche ab ${base}:`);
+    for(const d in cells){const txt=cells[d].join(' '),r=decodeCell(txt);rowDbg.push(`  ${d}: ${txt}`);if(r)found.push({date:d,...r})}
+  }
+  return {found:found.sort((a,b)=>a.date.localeCompare(b.date)),debug:rowDbg.join('\n')+'\n\n'+debug};
+}
+/* Zellinhalt wie „9:30 18:30 8,5“ auswerten. Die Stundenzahl (8,5) hilft, Lesefehler zu korrigieren
+   (z. B. 3:30 statt 9:30) und ergibt die Pause. */
+function decodeCell(txt){
+  const t=fixOcr(txt).replace(/(?<![\d:;.,])([0-2]?\d)([0-5]\d)(?=\s+\d{1,2}\s*[:;.])/g,'$1:$2'),RX=/(\d{1,3})\s*[:;](\d{0,2})|(\d{1,2})\.(\d{2})(?!\d)/g;
+  const tm=[...t.matchAll(RX)].map(m=>({h:m[1]??m[3],m:m[2]??m[4]}));
+  const rest=t.replace(RX,' ');
+  let hrs=null;const hm=rest.match(/(?<!\d)(\d{1,2}),(\d)(?!\d)/);if(hm)hrs=+hm[1]+ +hm[2]/10;else if(tm.length){const h2=rest.match(/(?<![\d,])([1-9]|1[0-2])(?![\d,])/);if(h2)hrs=+h2[1]}
+  const code=(t.match(/\b(UR|KR|FR|GB|U|K)\b/)||[])[1];
+  if(!tm.length)return code?{off:code}:null;
+  const mNorm=m=>m.length===1?m+'0':m;
+  // Pause aus Differenz (Dauer - bezahlte Stunden); Standard: 30 Min. ab 6 Std.
+  const pauseOf=(p,dur)=>{if(hrs==null)return{pause:dur>6?30:0,ok:true};const legal=hrs>6?30:0,pm=p*60;
+    if(Math.abs(pm-legal)<=15)return{pause:legal,ok:Math.abs(pm-legal)<=5};if(pm>=0&&pm<=60){const r=Math.round(pm/15)*15;return{pause:r,ok:Math.abs(pm-r)<=5}}return{pause:legal,ok:false}};
+  const make=(sh,sm,e,extraUnsure)=>{const dur=(e-(sh+sm/60)+24)%24,p=hrs!=null?dur-hrs:0,pa=pauseOf(p,dur);
+    return {start:hm2(sh%24,sm),end:hm2(Math.floor(e)%24,Math.round((e%1)*60)),pause:pa.pause,unsure:extraUnsure||!pa.ok,dur,p}};
+  const S0=tm[0],E0=tm[1];
+  if(!E0&&hrs==null){const h=+S0.h,m=S0.m?+mNorm(S0.m):0;return h<=24&&m<60?{start:hm2(h%24,m),end:'',pause:0,unsure:true}:null}
+  // 1) so wie gelesen, wenn es plausibel ist
+  {const sh=+S0.h,sm=S0.m?+mNorm(S0.m):NaN;let e=null;
+    if(E0){const eh=+E0.h,em=E0.m?+mNorm(E0.m):NaN;if(eh<=24&&em<60)e=eh+em/60}
+    else if(hrs!=null&&sh<=24&&sm<60){
+      // nur eine Uhrzeit erkannt: ist es Beginn oder Ende? (Schicht soll nicht über Mitternacht laufen)
+      const len=hrs+(hrs>6?0.5:0),st0=sh+sm/60;
+      if(st0+len>24.01&&st0-len>=5){const b0=st0-len;return{start:hm2(Math.floor(b0),Math.round((b0%1)*60)),end:hm2(sh%24,sm),pause:hrs>6?30:0,unsure:true}}
+      e=st0+len;
+    }
+    if(sh<=24&&sm<60&&e!=null){const r=make(sh,sm,e,!E0||sm%15!==0||(E0&&E0.m&&+mNorm(E0.m)%15!==0));if(r.dur>=1&&r.dur<=14&&(hrs==null||Math.abs(r.p)<=1.5))return{start:r.start,end:r.end,pause:r.pause,unsure:r.unsure}}}
+  // 2) typische Lesefehler durchprobieren (3↔9, 90→30, fehlende Ziffern) und mit der Stundenzahl abgleichen
+  // Kandidaten mit „Kosten“: 3↔9 ist der häufigste Lesefehler und daher billig
+  const hv=h=>{const c=new Map(),add=(v,k)=>{if(v<=24&&!(c.has(v)&&c.get(v)<=k))c.set(v,k)},n=+h;add(n,0);
+    if(h.length>=2){add(+h.slice(1),0.5);add(+h.slice(0,-1),0.5)}
+    for(const[v,k]of[...c]){if(v===3)add(9,k+0.1);if(v===13)add(19,k+0.1)}return[...c]};
+  const mv=m=>{if(!m)return[[0,0.2],[30,0.1]];const s=mNorm(m),c=new Map();if(+s<60)c.set(+s,0);if(s[0]==='9')c.set(+('3'+s[1]),0.1);if(s[1]!=='0'&&!c.has(+(s[0]+'0')))c.set(+(s[0]+'0'),0.3);return[...c].filter(([v])=>v<60)};
+  let best=null;
+  for(const[sh,c1]of hv(S0.h))for(const[sm,c2]of mv(S0.m)){
+    const ends=[];
+    if(E0)for(const[eh,c3]of hv(E0.h))for(const[em,c4]of mv(E0.m))ends.push([eh+em/60,c3+c4]);
+    else if(hrs!=null)ends.push([sh+sm/60+hrs+(hrs>6?0.5:0),0.3]);
+    for(const[e,ce]of ends){const r=make(sh,sm,e,false);if(r.dur<1||r.dur>14)continue;
+      const fit=hrs!=null?(r.p>=-0.01&&r.p<=1.01?Math.abs(r.p-(hrs>6?0.5:0)):1+Math.abs(r.p)):(r.dur>=4&&r.dur<=12?0:0.6);
+      const score=fit+c1+c2+ce;
+      if(!best||score<best.score)best={...r,score}}
+  }
+  if(!best)return null;
+  return {start:best.start,end:best.end,pause:best.pause,unsure:true};
 }
 let found=[];
+function showFound(){
+  if(!found.length){pStatus.innerHTML='Name „'+esc(S.settings.planName)+'“ gefunden? Keine Schichten erkannt. Schau unter „Erkannter Text“, wie der Plan aussieht, oder probier nur den Nachnamen.';pResult.classList.remove('hidden');pTable.innerHTML='';return}
+    pStatus.textContent=found.filter(x=>!x.off).length+' Arbeitstage gefunden.';
+    pTable.innerHTML='<table><tr><th></th><th>Datum</th><th>Plan</th></tr>'+found.map((x,i)=>{const d=parseIso(x.date),h=holidayName(x.date);
+      return `<tr style="${x.off?'opacity:.5':''}"><td><input type="checkbox" id="pc${i}" ${x.off?'':'checked'}></td><td>${WD[d.getDay()]}, ${d.toLocaleDateString('de-DE')} ${h?'<span class="badge b-hol">'+esc(h)+'</span>':d.getDay()===0?'<span class="badge b-sun">So</span>':''}</td><td><div class="row" style="flex-wrap:nowrap;gap:4px"><input type="time" id="ps${i}" value="${esc(x.start||'')}" style="padding:6px">–<input type="time" id="pe${i}" value="${esc(x.end||'')}" style="padding:6px">${x.unsure?'<span title="Bitte prüfen">⚠️</span>':''}</div><div class="row muted" style="gap:4px;font-size:12px">Pause <input type="number" id="pp${i}" value="${x.pause||0}" min="0" step="5" style="width:64px;padding:4px"> Min.</div>${x.off?'<span class="muted">frei ('+esc(x.off)+')</span>':x.code?'<span class="muted">„'+esc(x.code)+'“</span>':''}</td></tr>`}).join('')+'</table>';
+    pResult.classList.remove('hidden');
+}
 pFile.onchange=async()=>{
   const f=pFile.files[0];if(!f)return;
   if(!S.settings.planName.trim()){pStatus.textContent='Bitte zuerst deinen Namen eintragen.';pFile.value='';return}
   pStatus.textContent='Lese '+f.name+' …';pResult.classList.add('hidden');
   try{
     let rows;const ext=f.name.split('.').pop().toLowerCase();
-    if(f.type.startsWith('image/')||['jpg','jpeg','png','webp','heic','bmp'].includes(ext))rows=await readImage(f);
+    PARSE_REF=null;
+    if(f.type.startsWith('image/')||['jpg','jpeg','png','webp','heic','bmp'].includes(ext)){
+      const r=await readTableImage(f,+pYear.value);
+      if(r&&r.found.length){found=r.found;pDebug.textContent=r.debug;showFound();return}
+      PARSE_REF=null;rows=await readImage(f);
+    }
     else if(ext==='pdf')rows=await readPdf(f);
     else if(['xlsx','xls','ods','csv'].includes(ext))rows=await readSheet(f);
     else if(ext==='txt')rows=(await f.text()).split(/\r?\n/).map(l=>l.split(/\t|;/));
     else throw new Error('Dateityp nicht unterstützt. Bitte Bild, PDF oder Excel.');
     pDebug.textContent=rows.filter(r=>r.length).slice(0,80).map(r=>r.map(cellStr).join(' | ')).join('\n');
-    found=parseMatrix(rows,+pYear.value);
-    if(!found.length){pStatus.innerHTML='Name „'+esc(S.settings.planName)+'“ gefunden? Keine Schichten erkannt. Schau unter „Erkannter Text“, wie der Plan aussieht, oder probier nur den Nachnamen.';pResult.classList.remove('hidden');pTable.innerHTML='';return}
-    pStatus.textContent=found.filter(x=>!x.off).length+' Arbeitstage gefunden.';
-    pTable.innerHTML='<table><tr><th></th><th>Datum</th><th>Plan</th></tr>'+found.map((x,i)=>{const d=parseIso(x.date),h=holidayName(x.date);
-      return `<tr style="${x.off?'opacity:.5':''}"><td><input type="checkbox" id="pc${i}" ${x.off?'':'checked'}></td><td>${WD[d.getDay()]}, ${d.toLocaleDateString('de-DE')} ${h?'<span class="badge b-hol">'+esc(h)+'</span>':d.getDay()===0?'<span class="badge b-sun">So</span>':''}</td><td><div class="row" style="flex-wrap:nowrap;gap:4px"><input type="time" id="ps${i}" value="${esc(x.start||'')}" style="padding:6px">–<input type="time" id="pe${i}" value="${esc(x.end||'')}" style="padding:6px"></div>${x.off?'<span class="muted">frei ('+esc(x.off)+')</span>':x.code?'<span class="muted">„'+esc(x.code)+'“</span>':''}</td></tr>`}).join('')+'</table>';
-    pResult.classList.remove('hidden');
+    found=parseMatrix(rows,+pYear.value);if(!found.length){PARSE_REF=null;found=parseMatrix(rows,+pYear.value,true)}
+    showFound();
   }catch(e){pStatus.textContent='Fehler: '+e.message}
 };
 function importPlan(){
   let n=0;found.forEach((x,i)=>{if(!document.getElementById('pc'+i)?.checked)return;
     const ex=S.shifts.find(s=>s.date===x.date&&s.source==='plan'&&s.placeId===pPlace.value);
-    const data={planStart:document.getElementById('ps'+i).value,planEnd:document.getElementById('pe'+i).value,code:x.code||''};
+    const data={planStart:document.getElementById('ps'+i).value,planEnd:document.getElementById('pe'+i).value,code:x.code||'',pause:+document.getElementById('pp'+i).value||0};
     if(ex)Object.assign(ex,data);else S.shifts.push({id:uid(),date:x.date,placeId:pPlace.value,start:'',end:'',pause:0,note:'',source:'plan',...data});n++});
   save();if(found[0])viewMonth=found[0].date.slice(0,7);pStatus.textContent=n+' Schichten übernommen ✔';pResult.classList.add('hidden');pFile.value='';render();
 }
