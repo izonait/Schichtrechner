@@ -67,6 +67,10 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
 .bars .col.cur .lbl{color:var(--txt);font-weight:700}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--mut);margin-top:6px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.photos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.photos .ph{aspect-ratio:3/4;border-radius:10px;background:var(--card2) center/cover no-repeat;border:1px solid var(--line);cursor:pointer;display:flex;align-items:flex-end;font-size:10px;color:#fff;padding:4px;text-shadow:0 1px 2px #000}
+.filebtn{display:inline-block;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+#photoView img{max-width:100%;max-height:75vh;display:block;margin:0 auto;border-radius:8px}
 .pos{color:var(--ok)}.neg{color:var(--hol)}
 </style>
 </head>
@@ -120,6 +124,16 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
     <div class="monthnav"><button class="sm" onclick="shiftMonth(-1)">‹</button><b id="mTitle2"></b><button class="sm" onclick="shiftMonth(1)">›</button></div>
     <button class="pri" style="width:100%;margin-bottom:12px" onclick="openShift()">+ Schicht eintragen</button>
     <div id="shiftList"></div>
+    <div class="card sec">
+      <h2>📝 Stundenzettel <span id="sheetTitle" class="muted"></span></h2>
+      <select id="sheetPlace" onchange="render()"></select>
+      <div id="sheetTable" class="sec"></div>
+      <h2 class="sec" style="margin-top:18px">📷 Abgegebene Zettel</h2>
+      <p class="muted" style="margin-top:0">Foto vom ausgefüllten oder unterschriebenen Zettel für diesen Monat abheften.</p>
+      <div id="sheetPhotos" class="photos"></div>
+      <div class="sec"><label class="filebtn">+ Foto hinzufügen<input type="file" accept="image/*" multiple class="hidden" onchange="addSheetPhotos(this.files);this.value=''"></label></div>
+      <div id="sheetMsg" class="muted sec"></div>
+    </div>
   </section>
 
   <!-- JAHR -->
@@ -240,6 +254,19 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
   </div>
 </div>
 
+<!-- Foto-Ansicht -->
+<div class="modal" id="photoView" onclick="if(event.target===this)this.classList.remove('on')">
+  <div class="sheet">
+    <h3 id="pvTitle">Stundenzettel</h3>
+    <img id="pvImg" alt="Stundenzettel">
+    <div class="row sec">
+      <a id="pvOpen" target="_blank" rel="noopener" style="flex:1"><button style="width:100%">In voller Größe öffnen</button></a>
+      <button class="del" onclick="delSheetPhoto()">Löschen</button>
+      <button onclick="photoView.classList.remove('on')">Schließen</button>
+    </div>
+  </div>
+</div>
+
 <!-- Schicht-Modal -->
 <div class="modal" id="modal" onclick="if(event.target===this)closeShift()">
   <div class="sheet">
@@ -282,8 +309,8 @@ const CONFIG={
 
 /* ---------- Zustand ---------- */
 let LS='schichtrechner_v1',sb=null,user=null,saveT=null;
-function fresh(){return {settings:{planName:'',sunPct:50,holPct:100,easterSun:true},places:[],shifts:[],payments:[]}}
-function normalize(d){d=d&&typeof d==='object'?d:{};d.settings={...fresh().settings,...(d.settings||{})};d.payments=d.payments||[];d.places=d.places||[];d.shifts=d.shifts||[];return d}
+function fresh(){return {settings:{planName:'',sunPct:50,holPct:100,easterSun:true},places:[],shifts:[],payments:[],sheets:[]}}
+function normalize(d){d=d&&typeof d==='object'?d:{};d.settings={...fresh().settings,...(d.settings||{})};d.payments=d.payments||[];d.places=d.places||[];d.shifts=d.shifts||[];d.sheets=d.sheets||[];return d}
 function load(){try{const r=localStorage.getItem(LS);if(r)return normalize(JSON.parse(r))}catch(e){}return fresh()}
 let S=fresh();
 function setSync(t){const e=document.getElementById('sync');if(e)e.textContent=t}
@@ -427,6 +454,16 @@ function render(){
     `<p class="muted">Ø pro Monat mit Arbeit: ${hmin(Y.work/Math.max(1,act.filter(m=>m.t.n).length))} · ${eur(Y.total/Math.max(1,act.filter(m=>m.t.n).length))}</p>`
     :'<div class="empty">Keine Daten in '+viewYear+'.</div>';
   yPlaces.innerHTML=Object.keys(yp).length?'<table><tr><th>Arbeitsplatz</th><th>Std.</th><th>Berechnet</th><th>Erhalten</th></tr>'+Object.entries(yp).map(([id,v])=>{const p=place(id);return `<tr><td><span class="place-dot" style="background:${esc(p?.color||'#888')}"></span>${esc(p?.name||'Ohne/Allgemein')}</td><td>${hmin(v.work)}</td><td>${eur(v.total)}</td><td>${v.paid?eur(v.paid):'–'}</td></tr>`}).join('')+'</table>':'<div class="muted">–</div>';
+  // Stundenzettel
+  sheetTitle.textContent=title;
+  const sp=sheetPlace.value;sheetPlace.innerHTML='<option value="">Alle Arbeitsplätze</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');sheetPlace.value=sp;
+  const rows=ms.filter(s=>!sheetPlace.value||s.placeId===sheetPlace.value).map(s=>({s,c:calc(s)})).filter(x=>x.c);
+  let tot=0,anyPlan=false;
+  sheetTable.innerHTML=rows.length?'<table><tr><th>Datum</th><th>Beginn–Ende</th><th>Pause</th><th style="text-align:right">Arbeitszeit</th></tr>'+rows.map(({s,c})=>{const d=parseIso(s.date),plan=!(s.start&&s.end);if(plan)anyPlan=true;tot+=c.work;
+    return `<tr><td>${WD[d.getDay()]} ${d.getDate()}.${d.getMonth()+1}.${S.places.length>1&&!sheetPlace.value?'<div class="muted" style="font-size:11px">'+esc(place(s.placeId)?.name||'')+'</div>':''}</td><td>${esc(s.start||s.planStart)}–${esc(s.end||s.planEnd)}${plan?' <span class="muted">*</span>':''}</td><td>${+s.pause||0} Min.</td><td style="text-align:right">${hmin(c.work)}</td></tr>`}).join('')+
+    `<tr><th colspan="3">Summe (${rows.length} Tage)</th><th style="text-align:right">${hmin(tot)}</th></tr></table>`+(anyPlan?'<p class="muted">* Zeit laut Plan, noch nicht als tatsächlich gearbeitet eingetragen.</p>':'')
+    :'<div class="muted">Keine Schichten mit Zeiten in diesem Monat.</div>';
+  renderSheetPhotos();
   // Nächste Schichten
   const today=iso(new Date()),tom=iso(new Date(Date.now()+864e5));
   const up=S.shifts.filter(s=>s.date>=today).sort((a,b)=>(a.date+(a.planStart||a.start||'')).localeCompare(b.date+(b.planStart||b.start||''))).slice(0,5);
@@ -757,6 +794,45 @@ function importPlan(){
     if(ex)Object.assign(ex,data);else S.shifts.push({id:uid(),date:x.date,placeId:pPlace.value,start:'',end:'',pause:0,note:'',source:'plan',...data});n++});
   save();if(found[0])viewMonth=found[0].date.slice(0,7);pStatus.textContent=n+' Schichten übernommen ✔';pResult.classList.add('hidden');pFile.value='';render();
 }
+
+/* ---------- Stundenzettel-Fotos ---------- */
+const sheetUrls={};
+function compressImage(file,max=1600,q=0.72){return new Promise(async(res,rej)=>{try{const im=await loadImg(file),sc=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.round(im.width*sc);c.height=Math.round(im.height*sc);c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?res(b):rej(new Error('Bild konnte nicht verkleinert werden')),'image/jpeg',q)}catch(e){rej(e)}})}
+const blobToDataUrl=b=>new Promise(r=>{const f=new FileReader();f.onload=()=>r(f.result);f.readAsDataURL(b)});
+async function addSheetPhotos(files){
+  const list=[...files];if(!list.length)return;
+  for(const [n,f] of list.entries()){
+    sheetMsg.textContent=`Lade Foto ${n+1}/${list.length} …`;
+    try{
+      const blob=await compressImage(f),id=uid(),entry={id,month:viewMonth,added:new Date().toISOString()};
+      if(sb&&user){entry.path=`${user.id}/${viewMonth}/${id}.jpg`;
+        const{error}=await sb.storage.from('stundenzettel').upload(entry.path,blob,{contentType:'image/jpeg'});
+        if(error)throw new Error(/bucket|not found/i.test(error.message)?'Foto-Speicher ist noch nicht eingerichtet (SQL für Fotos in Supabase ausführen).':error.message);
+        sheetUrls[id]=URL.createObjectURL(blob);
+      }else{const small=await compressImage(f,1100,0.6);entry.data=await blobToDataUrl(small)}
+      S.sheets.push(entry);save();
+    }catch(e){sheetMsg.textContent='Fehler: '+e.message;render();return}
+  }
+  sheetMsg.textContent=list.length===1?'Foto gespeichert ✔':list.length+' Fotos gespeichert ✔';render();
+}
+async function sheetUrl(e){
+  if(e.data)return e.data;if(sheetUrls[e.id])return sheetUrls[e.id];if(!sb||!user)return '';
+  const{data,error}=await sb.storage.from('stundenzettel').download(e.path);if(error||!data)return '';
+  return sheetUrls[e.id]=URL.createObjectURL(data);
+}
+function renderSheetPhotos(){
+  const list=S.sheets.filter(e=>e.month===viewMonth);
+  sheetPhotos.innerHTML=list.length?list.map(e=>`<div class="ph" id="ph_${e.id}" onclick="openSheetPhoto('${e.id}')">${new Date(e.added).toLocaleDateString('de-DE')}</div>`).join(''):'<div class="muted" style="grid-column:1/-1">Noch kein Foto für diesen Monat.</div>';
+  list.forEach(async e=>{const u=await sheetUrl(e),el=document.getElementById('ph_'+e.id);if(el&&u)el.style.backgroundImage=`url("${u}")`});
+}
+let viewSheet=null;
+async function openSheetPhoto(id){const e=S.sheets.find(x=>x.id===id);if(!e)return;viewSheet=e;
+  pvTitle.textContent='Stundenzettel '+MON[+e.month.slice(5)-1]+' '+e.month.slice(0,4);pvImg.src='';photoView.classList.add('on');
+  const u=await sheetUrl(e);pvImg.src=u;pvOpen.href=u}
+async function delSheetPhoto(){if(!viewSheet||!confirm('Foto löschen?'))return;
+  if(viewSheet.path&&sb)await sb.storage.from('stundenzettel').remove([viewSheet.path]);
+  S.sheets=S.sheets.filter(x=>x.id!==viewSheet.id);save();photoView.classList.remove('on');render()}
 
 /* ---------- Backup / Demo ---------- */
 function exportData(){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));a.download='schichtrechner-backup-'+iso(new Date())+'.json';a.click()}
