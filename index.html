@@ -189,6 +189,25 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
 
   <!-- LOHNABRECHNUNGEN -->
   <section id="v-pay" class="hidden">
+    <div class="card" id="balCard"></div>
+    <div class="card">
+      <h2>💶 Geld bekommen</h2>
+      <p class="muted" style="margin-top:0">Jede Zahlung eintragen, z. B. am 1. und zur Monatsmitte. „Für Monat“ wird automatisch vorgeschlagen: Zahlung bis zum 10. → Vormonat, danach → aktueller Monat (Abschlag).</p>
+      <div class="grid2">
+        <div><label>Datum</label><input type="date" id="rcDate" oninput="rcAutoMonth()"></div>
+        <div><label>Betrag (€)</label><input type="number" step="0.01" id="rcAmt" placeholder="z. B. 342,10"></div>
+      </div>
+      <div class="grid2 sec">
+        <div><label>Für Monat</label><input type="month" id="rcMonth"></div>
+        <div><label>Art</label><select id="rcType"><option value="gehalt">Gehalt / Rest</option><option value="abschlag">Abschlag / Vorschuss</option><option value="sonst">Sonstiges</option></select></div>
+      </div>
+      <div class="grid2 sec">
+        <div><label>Arbeitsplatz</label><select id="rcPlace"></select></div>
+        <div><label>Notiz</label><input id="rcNote" placeholder="optional"></div>
+      </div>
+      <button class="pri sec" style="width:100%" onclick="addReceipt()">+ Zahlung eintragen</button>
+      <div id="rcList" class="sec"></div>
+    </div>
     <div class="card">
       <h2>🧾 Lohnabrechnung hochladen</h2>
       <p class="muted" style="margin-top:0">Foto oder PDF der Abrechnung. Die App liest Monat, Stunden, Brutto, Netto und Auszahlung raus. Du prüfst kurz und speicherst. Die Datei sieht nur du.</p>
@@ -438,10 +457,50 @@ function monthStats(ym){const t={work:0,base:0,sun:0,hol:0,total:0,n:0,paid:0,pa
     const id=s.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.work+=c.work;b.total+=c.total;b.n++});
   S.payments.forEach(p=>{if(p.month!==ym)return;t.paid+=+p.amount||0;p.type==='brutto'?t.paidGross+=+p.amount||0:t.paidNet+=+p.amount||0;
     const id=p.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.paid+=+p.amount||0});
-  (S.slips||[]).forEach(p=>{if(p.month!==ym)return;const a=+(p.net??p.payout)||0;t.paid+=a;t.paidNet+=a;
+  (S.slips||[]).forEach(p=>{if(p.month!==ym)return;if(S.payments.some(q=>q.month===ym&&(q.placeId||'')===(p.placeId||'')))return;const a=+(p.net??p.payout)||0;t.paid+=a;t.paidNet+=a;
     const id=p.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.paid+=a});
   return t}
-function addPay(){const a=+payAmt.value;if(!a)return alert('Betrag fehlt');S.payments.push({id:uid(),month:viewMonth,placeId:payPlace.value,amount:a,type:payType.value,note:payNote.value.trim()});payAmt.value=payNote.value='';save();render()}
+/* ---------- Zahlungen & Konto beim Arbeitgeber ---------- */
+const todayIso=()=>iso(new Date());
+function monthForPayment(d){const x=parseIso(d);if(x.getDate()<=10)x.setMonth(x.getMonth()-1);return iso(x).slice(0,7)}
+function rcAutoMonth(){if(rcDate.value)rcMonth.value=monthForPayment(rcDate.value);rcType.value=rcDate.value&&parseIso(rcDate.value).getDate()>10?'abschlag':'gehalt'}
+function addReceipt(){const a=num(rcAmt.value);if(!a)return alert('Betrag fehlt');if(!rcDate.value)return alert('Datum fehlt');
+  S.payments.push({id:uid(),date:rcDate.value,month:rcMonth.value||monthForPayment(rcDate.value),placeId:rcPlace.value,amount:a,type:'netto',kind:rcType.value,note:rcNote.value.trim()});
+  rcAmt.value=rcNote.value='';save();render()}
+/* Bekommen pro Monat: eingetragene Zahlungen; wenn keine da sind, Netto aus der Lohnabrechnung */
+function receivedFor(ym,placeId){const pays=S.payments.filter(p=>p.month===ym&&(!placeId||p.placeId===placeId));
+  if(pays.length)return{sum:pays.reduce((t,p)=>t+(+p.amount||0),0),src:'zahlungen'};
+  const sl=(S.slips||[]).filter(p=>p.month===ym&&(!placeId||p.placeId===placeId));
+  if(sl.length)return{sum:sl.reduce((t,p)=>t+(+(p.net??p.payout)||0),0),src:'abrechnung'};return{sum:0,src:''}}
+/* Verdient (App): nur Schichten bis heute */
+function earnedFor(ym,placeId){const t=todayIso();let e=0;S.shifts.forEach(s=>{if(!s.date.startsWith(ym)||s.date>t)return;if(placeId&&s.placeId!==placeId)return;const c=calc(s);if(c)e+=c.total});return e}
+function renderBalance(){
+  const st=S.settings,cap=+st.payCap||0,from=st.balFrom||'';
+  const months=new Set();S.shifts.forEach(s=>months.add(s.date.slice(0,7)));S.payments.forEach(p=>months.add(p.month));(S.slips||[]).forEach(p=>months.add(p.month));
+  const now=todayIso().slice(0,7);let list=[...months].filter(m=>m<=now&&(!from||m>=from)).sort();
+  let bal=+st.balStart||0;const rows=list.map(m=>{const e=earnedFor(m),r=receivedFor(m);bal+=e-r.sum;return{m,e,r,bal}});
+  const rate=+(S.places[0]?.rate)||0;
+  const head=rows.length||st.balStart?`<div class="muted">Guthaben beim Arbeitgeber (verdient − bekommen)</div><div class="big" style="color:${bal>=0?'var(--ok)':'var(--hol)'}">${eur(bal)}</div>`+
+    `<div class="muted">${bal>=0?'Bekommst du mit den nächsten Monaten.':'Du hast mehr bekommen als laut App verdient – wird verrechnet.'}${rate&&bal>0?' ≈ '+fmtH(bal/rate):''}</div>`:'';
+  let next='';if(cap){
+    next=`<div class="sec stat"><div class="l">Feste Auszahlung</div><div style="font-size:14px">${eur(cap)} pro Monat${bal>0?` · Guthaben entspricht ca. ${(Math.floor(bal/cap*10)/10).toLocaleString("de-DE")} Monatsbeträgen`:''}</div></div>`}
+  balCard.innerHTML=`<h2>📊 Konto beim Arbeitgeber</h2>${head}${next}`+
+    (rows.length?'<table class="sec"><tr><th>Monat</th><th style="text-align:right">verdient</th><th style="text-align:right">bekommen</th><th style="text-align:right">Stand</th></tr>'+rows.slice(-12).reverse().map(x=>{const[y,mm]=x.m.split('-');
+      return `<tr><td>${MON[+mm-1].slice(0,3)} ${y.slice(2)}</td><td style="text-align:right">${eur(x.e)}</td><td style="text-align:right">${eur(x.r.sum)}${x.r.src==='abrechnung'?' <span class="muted" title="aus Abrechnung">🧾</span>':''}</td><td style="text-align:right" class="${x.bal>=0?'pos':'neg'}">${eur(x.bal)}</td></tr>`}).join('')+'</table>':'<p class="muted">Trag Schichten und Zahlungen ein, dann siehst du hier dein Guthaben.</p>')+
+    `<details class="sec"><summary class="muted">Einstellungen</summary>
+      <div class="grid2 sec"><div><label>Feste Auszahlung / Monat (€)</label><input type="number" step="0.01" value="${st.payCap??''}" placeholder="z. B. 603" onchange="S.settings.payCap=num(this.value);save();render()"></div>
+      <div><label>Rechnen ab Monat</label><input type="month" value="${esc(from)}" onchange="S.settings.balFrom=this.value;save();render()"></div></div>
+      <div class="sec"><label>Guthaben zu Beginn (€) – z. B. Stand Arbeitszeitkonto</label><input type="number" step="0.01" value="${st.balStart??''}" placeholder="0" onchange="S.settings.balStart=num(this.value);save();render()"></div>
+      <p class="muted">„Verdient“ = Stunden × Lohn + Zuschläge aus deinen Schichten (bis heute). Beim Minijob ist Brutto meist gleich Netto. „Bekommen“ = deine eingetragenen Zahlungen, sonst der Nettolohn aus der Abrechnung (🧾).</p></details>`;
+  // Zahlungsliste
+  if(!rcDate.value){rcDate.value=todayIso();rcAutoMonth()}
+  const rp=rcPlace.value;rcPlace.innerHTML='<option value="">Allgemein</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');rcPlace.value=rp||S.places[0]?.id||'';
+  const pl=S.payments.filter(p=>(p.date||p.month).startsWith(viewYear+'-')||p.month.startsWith(viewYear+'-')).sort((a,b)=>(b.date||b.month).localeCompare(a.date||a.month));
+  rcList.innerHTML=pl.length?'<table>'+pl.slice(0,40).map(p=>{const[y,mm]=p.month.split('-');
+    return `<tr><td>${p.date?parseIso(p.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}):'–'}<div class="muted" style="font-size:11px">für ${MON[+mm-1].slice(0,3)} · ${p.kind==='abschlag'?'Abschlag':p.kind==='sonst'?'Sonstiges':'Gehalt'}${p.note?' · '+esc(p.note):''}</div></td><td style="text-align:right"><b>${eur(p.amount)}</b></td><td style="width:30px"><button class="sm del" onclick="delPay('${p.id}')">✕</button></td></tr>`}).join('')+'</table>':'<div class="muted">Noch keine Zahlungen für '+viewYear+' eingetragen.</div>';
+}
+
+function addPay(){const a=+payAmt.value;if(!a)return alert('Betrag fehlt');S.payments.push({id:uid(),date:todayIso(),month:viewMonth,placeId:payPlace.value,amount:a,type:payType.value,kind:'gehalt',note:payNote.value.trim()});payAmt.value=payNote.value='';save();render()}
 function delPay(id){if(!confirm('Eintrag löschen?'))return;S.payments=S.payments.filter(p=>p.id!==id);save();render()}
 function shiftMonth(n){const[y,m]=viewMonth.split('-').map(Number);viewMonth=iso(new Date(y,m-1+n,1)).slice(0,7);render()}
 function setNum(k,v){S.settings[k]=+v||0;save();render()}
@@ -481,7 +540,7 @@ function render(){
   const mslips=(S.slips||[]).filter(p=>p.month===viewMonth);
   payList.innerHTML+=mslips.map(p=>`<div class="row" style="justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line);cursor:pointer" onclick="goSlips()"><span>🧾 ${esc(place(p.placeId)?.name||'Abrechnung')}<div class="muted" style="font-size:12px">aus Lohnabrechnung${p.gross?' · Brutto '+eur(p.gross):''}</div></span><b>${eur(p.net??p.payout)}</b></div>`).join('');
   if(!pays.length&&!mslips.length)payList.innerHTML='<div class="muted">Für '+title+' noch nichts eingetragen. Tipp: Lohnabrechnung im Reiter 🧾 Lohn hochladen.</div>';
-  renderSlips();
+  renderSlips();renderBalance();
   // Jahr
   yTitle.textContent='Jahr '+viewYear;const mode=yMode.value;let Y={work:0,total:0,paid:0};const yp={};
   const months=[...Array(12)].map((_,i)=>{const ym=viewYear+'-'+String(i+1).padStart(2,'0'),t=monthStats(ym);Y.work+=t.work;Y.total+=t.total;Y.paid+=t.paid;
@@ -963,9 +1022,7 @@ async function saveSlip(){
       sheetUrls[e.id]=URL.createObjectURL(blob);
     }else if(!isPdf){e.data=await blobToDataUrl(await compressImage(f,1100,0.6))}
     e.pdf=isPdf;
-    // manuell eingetragenes Gehalt für denselben Monat/Arbeitsplatz ersetzen, damit nichts doppelt zählt
-    const dup=S.payments.filter(p=>p.month===e.month&&(p.placeId||'')===(e.placeId||''));
-    if(dup.length&&confirm(`Für ${e.month} gibt es schon ${dup.length} manuell eingetragene Zahlung(en). Durch die Abrechnung ersetzen?`))S.payments=S.payments.filter(p=>!dup.includes(p));
+    // eingetragene Zahlungen bleiben; die Abrechnung dient als Vergleich (zählt nur, wenn für den Monat keine Zahlungen eingetragen sind)
     S.slips.push(e);save();slipDraft=null;slipForm.classList.add('hidden');slipStatus.textContent='Abrechnung gespeichert ✔';
     viewYear=+e.month.slice(0,4);render();
   }catch(err){slipStatus.textContent='Fehler: '+err.message}
