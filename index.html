@@ -192,14 +192,14 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
     <div class="card" id="balCard"></div>
     <div class="card">
       <h2>💶 Geld bekommen</h2>
-      <p class="muted" style="margin-top:0">Jede Zahlung eintragen, z. B. am 1. und zur Monatsmitte. „Für Monat“ wird automatisch vorgeschlagen: Zahlung bis zum 10. → Vormonat, danach → aktueller Monat (Abschlag).</p>
+      <p class="muted" style="margin-top:0">Jede Zahlung eintragen, z. B. am 1. und zur Monatsmitte. Beide Zahlungen gehören zum Vormonat: Monatsanfang = Vorschuss, Monatsmitte = Rest. Wird beim Speichern einer Lohnabrechnung automatisch eingetragen.</p>
       <div class="grid2">
         <div><label>Datum</label><input type="date" id="rcDate" oninput="rcAutoMonth()"></div>
         <div><label>Betrag (€)</label><input type="number" step="0.01" id="rcAmt" placeholder="z. B. 342,10"></div>
       </div>
       <div class="grid2 sec">
         <div><label>Für Monat</label><input type="month" id="rcMonth"></div>
-        <div><label>Art</label><select id="rcType"><option value="gehalt">Gehalt / Rest</option><option value="abschlag">Abschlag / Vorschuss</option><option value="sonst">Sonstiges</option></select></div>
+        <div><label>Art</label><select id="rcType"><option value="abschlag">Vorschuss (Monatsanfang)</option><option value="gehalt">Rest (Monatsmitte)</option><option value="sonst">Sonstiges</option></select></div>
       </div>
       <div class="grid2 sec">
         <div><label>Arbeitsplatz</label><select id="rcPlace"></select></div>
@@ -227,6 +227,7 @@ pre{white-space:pre-wrap;font-size:11px;color:var(--mut);max-height:220px;overfl
           <div><label>Auszahlung (€)</label><input type="number" step="0.01" id="sfPayout"></div>
         </div>
         <div class="sec"><label>Notiz</label><input id="sfNote" placeholder="optional"></div>
+        <label class="sec row" style="color:var(--txt);font-size:14px;align-items:flex-start"><input type="checkbox" id="sfAutoPay" checked style="margin-top:3px"> <span>Zahlungen automatisch eintragen<br><span id="sfPayInfo" class="muted" style="font-size:12px"></span></span></label>
         <div id="sfCompare" class="sec"></div>
         <div class="row sec"><button class="pri" style="flex:1" onclick="saveSlip()">Speichern</button><button onclick="cancelSlip()">Verwerfen</button></div>
         <details class="sec"><summary class="muted">Erkannter Text</summary><pre id="sfText"></pre></details>
@@ -455,20 +456,28 @@ function goMonth(ym){viewMonth=ym;document.querySelector('nav button[data-v=home
 function monthStats(ym){const t={work:0,base:0,sun:0,hol:0,total:0,n:0,paid:0,paidNet:0,paidGross:0,byPlace:{}};
   S.shifts.forEach(s=>{if(!s.date.startsWith(ym))return;const c=calc(s);if(!c)return;['work','base','sun','hol','total'].forEach(k=>t[k]+=c[k]);t.n++;
     const id=s.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.work+=c.work;b.total+=c.total;b.n++});
-  S.payments.forEach(p=>{if(p.month!==ym)return;t.paid+=+p.amount||0;p.type==='brutto'?t.paidGross+=+p.amount||0:t.paidNet+=+p.amount||0;
+  S.payments.forEach(p=>{if(p.month!==ym||isFuture(p))return;t.paid+=+p.amount||0;p.type==='brutto'?t.paidGross+=+p.amount||0:t.paidNet+=+p.amount||0;
     const id=p.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.paid+=+p.amount||0});
   (S.slips||[]).forEach(p=>{if(p.month!==ym)return;if(S.payments.some(q=>q.month===ym&&(q.placeId||'')===(p.placeId||'')))return;const a=+(p.net??p.payout)||0;t.paid+=a;t.paidNet+=a;
     const id=p.placeId||'-';const b=t.byPlace[id]=t.byPlace[id]||{work:0,total:0,n:0,paid:0};b.paid+=a});
   return t}
 /* ---------- Zahlungen & Konto beim Arbeitgeber ---------- */
 const todayIso=()=>iso(new Date());
-function monthForPayment(d){const x=parseIso(d);if(x.getDate()<=10)x.setMonth(x.getMonth()-1);return iso(x).slice(0,7)}
-function rcAutoMonth(){if(rcDate.value)rcMonth.value=monthForPayment(rcDate.value);rcType.value=rcDate.value&&parseIso(rcDate.value).getDate()>10?'abschlag':'gehalt'}
+/* Vorschuss am Monatsanfang + Rest zur Monatsmitte – beides für den Vormonat */
+function monthForPayment(d){const x=parseIso(d);x.setDate(1);x.setMonth(x.getMonth()-1);return iso(x).slice(0,7)}
+function rcAutoMonth(){if(rcDate.value)rcMonth.value=monthForPayment(rcDate.value);rcType.value=rcDate.value&&parseIso(rcDate.value).getDate()<=10?'abschlag':'gehalt'}
+const isFuture=p=>p.date&&p.date>todayIso();
+/* Zahlungen aus einer Abrechnung: Vorschuss am 1., Rest (Auszahlung) am 15. des Folgemonats */
+function slipPayments(e){const d=parseIso(e.month+'-01');d.setMonth(d.getMonth()+1);const nm=iso(d).slice(0,7),out=[];
+  const adv=(e.deductions||[]).filter(x=>/vorschuss|abschlag/i.test(x.name)).reduce((t,x)=>t+Math.abs(+x.amount||0),0);
+  if(adv>0)out.push({date:nm+'-01',amount:Math.round(adv*100)/100,kind:'abschlag',note:'Vorschuss laut Abrechnung'});
+  if(e.payout>0)out.push({date:nm+'-15',amount:e.payout,kind:'gehalt',note:'Rest laut Abrechnung'});
+  return out.filter(x=>!S.payments.some(p=>p.month===e.month&&Math.abs((+p.amount||0)-x.amount)<0.01))}
 function addReceipt(){const a=num(rcAmt.value);if(!a)return alert('Betrag fehlt');if(!rcDate.value)return alert('Datum fehlt');
   S.payments.push({id:uid(),date:rcDate.value,month:rcMonth.value||monthForPayment(rcDate.value),placeId:rcPlace.value,amount:a,type:'netto',kind:rcType.value,note:rcNote.value.trim()});
   rcAmt.value=rcNote.value='';save();render()}
 /* Bekommen pro Monat: eingetragene Zahlungen; wenn keine da sind, Netto aus der Lohnabrechnung */
-function receivedFor(ym,placeId){const pays=S.payments.filter(p=>p.month===ym&&(!placeId||p.placeId===placeId));
+function receivedFor(ym,placeId){const pays=S.payments.filter(p=>p.month===ym&&!isFuture(p)&&(!placeId||p.placeId===placeId));
   if(pays.length)return{sum:pays.reduce((t,p)=>t+(+p.amount||0),0),src:'zahlungen'};
   const sl=(S.slips||[]).filter(p=>p.month===ym&&(!placeId||p.placeId===placeId));
   if(sl.length)return{sum:sl.reduce((t,p)=>t+(+(p.net??p.payout)||0),0),src:'abrechnung'};return{sum:0,src:''}}
@@ -484,6 +493,8 @@ function renderBalance(){
     `<div class="muted">${bal>=0?'Bekommst du mit den nächsten Monaten.':'Du hast mehr bekommen als laut App verdient – wird verrechnet.'}${rate&&bal>0?' ≈ '+fmtH(bal/rate):''}</div>`:'';
   let next='';if(cap){
     next=`<div class="sec stat"><div class="l">Feste Auszahlung</div><div style="font-size:14px">${eur(cap)} pro Monat${bal>0?` · Guthaben entspricht ca. ${(Math.floor(bal/cap*10)/10).toLocaleString("de-DE")} Monatsbeträgen`:''}</div></div>`}
+  const exp=S.payments.filter(isFuture).sort((a,b)=>a.date.localeCompare(b.date));
+  if(exp.length)next+=`<div class="sec stat"><div class="l">⏳ Noch erwartet</div><div style="font-size:14px">${exp.map(p=>`${parseIso(p.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})}: <b>${eur(p.amount)}</b> ${p.kind==='abschlag'?'Vorschuss':'Rest'}`).join('<br>')}</div></div>`;
   balCard.innerHTML=`<h2>📊 Konto beim Arbeitgeber</h2>${head}${next}`+
     (rows.length?'<table class="sec"><tr><th>Monat</th><th style="text-align:right">verdient</th><th style="text-align:right">bekommen</th><th style="text-align:right">Stand</th></tr>'+rows.slice(-12).reverse().map(x=>{const[y,mm]=x.m.split('-');
       return `<tr><td>${MON[+mm-1].slice(0,3)} ${y.slice(2)}</td><td style="text-align:right">${eur(x.e)}</td><td style="text-align:right">${eur(x.r.sum)}${x.r.src==='abrechnung'?' <span class="muted" title="aus Abrechnung">🧾</span>':''}</td><td style="text-align:right" class="${x.bal>=0?'pos':'neg'}">${eur(x.bal)}</td></tr>`}).join('')+'</table>':'<p class="muted">Trag Schichten und Zahlungen ein, dann siehst du hier dein Guthaben.</p>')+
@@ -497,7 +508,7 @@ function renderBalance(){
   const rp=rcPlace.value;rcPlace.innerHTML='<option value="">Allgemein</option>'+S.places.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');rcPlace.value=rp||S.places[0]?.id||'';
   const pl=S.payments.filter(p=>(p.date||p.month).startsWith(viewYear+'-')||p.month.startsWith(viewYear+'-')).sort((a,b)=>(b.date||b.month).localeCompare(a.date||a.month));
   rcList.innerHTML=pl.length?'<table>'+pl.slice(0,40).map(p=>{const[y,mm]=p.month.split('-');
-    return `<tr><td>${p.date?parseIso(p.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}):'–'}<div class="muted" style="font-size:11px">für ${MON[+mm-1].slice(0,3)} · ${p.kind==='abschlag'?'Abschlag':p.kind==='sonst'?'Sonstiges':'Gehalt'}${p.note?' · '+esc(p.note):''}</div></td><td style="text-align:right"><b>${eur(p.amount)}</b></td><td style="width:30px"><button class="sm del" onclick="delPay('${p.id}')">✕</button></td></tr>`}).join('')+'</table>':'<div class="muted">Noch keine Zahlungen für '+viewYear+' eingetragen.</div>';
+    return `<tr><td>${p.date?parseIso(p.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'}):'–'}<div class="muted" style="font-size:11px">für ${MON[+mm-1].slice(0,3)} · ${p.kind==='abschlag'?'Vorschuss':p.kind==='sonst'?'Sonstiges':'Rest'}${isFuture(p)?' · ⏳ erwartet':''}${p.note?' · '+esc(p.note):''}</div></td><td style="text-align:right"><b>${eur(p.amount)}</b></td><td style="width:30px"><button class="sm del" onclick="delPay('${p.id}')">✕</button></td></tr>`}).join('')+'</table>':'<div class="muted">Noch keine Zahlungen für '+viewYear+' eingetragen.</div>';
 }
 
 function addPay(){const a=+payAmt.value;if(!a)return alert('Betrag fehlt');S.payments.push({id:uid(),date:todayIso(),month:viewMonth,placeId:payPlace.value,amount:a,type:payType.value,kind:'gehalt',note:payNote.value.trim()});payAmt.value=payNote.value='';save();render()}
@@ -990,7 +1001,7 @@ slipFile.onchange=async()=>{
   }catch(e){slipStatus.textContent='Fehler: '+e.message}
   slipFile.value='';
 };
-['sfMonth','sfPlace','sfHours','sfGross'].forEach(id=>document.getElementById(id).addEventListener('input',()=>slipCompare()));
+['sfMonth','sfPlace','sfHours','sfGross','sfPayout'].forEach(id=>document.getElementById(id).addEventListener('input',()=>slipCompare()));
 function appStats(month,placeId){let work=0,total=0,n=0;S.shifts.forEach(s=>{if(!s.date.startsWith(month))return;if(placeId&&s.placeId!==placeId)return;const c=calc(s);if(!c)return;work+=c.work;total+=c.total;n++});return{work,total,n}}
 function diffLine(label,slipV,appV,fmt,hint){if(slipV==null||slipV===''||isNaN(slipV))return'';const d=slipV-appV,ok=Math.abs(d)<(fmt===eur?1:0.1);
   return `<div style="padding:6px 0;border-bottom:1px solid var(--line)"><div class="row" style="justify-content:space-between"><b>${label}</b><span class="${ok?'pos':'neg'}">${ok?'✔ passt':(d>0?'+':'')+fmt(d)}</span></div><div class="muted" style="font-size:12px">Abrechnung ${fmt(slipV)} · App ${fmt(appV)}${hint?' · '+hint:''}</div></div>`}
@@ -1008,6 +1019,8 @@ const fmtH=v=>(Math.round(v*100)/100).toLocaleString('de-DE')+' h';
 function slipItemsHtml(items,ded){return (items&&items.length?'<table style="margin-bottom:6px"><tr><th>Lohnart</th><th>Std.</th><th style="text-align:right">€</th></tr>'+items.map(i=>`<tr><td>${esc(i.name)}</td><td>${(i.hours||0).toLocaleString('de-DE')}</td><td style="text-align:right">${eur(i.amount)}</td></tr>`).join('')+'</table>':'')+
   (ded&&ded.length?'<div class="muted" style="font-size:12px">Abzüge: '+ded.map(d=>esc(d.name)+' '+eur(d.amount)).join(', ')+'</div>':'')}
 function slipCompare(){const a=appStats(sfMonth.value,sfPlace.value);
+  const sp=slipPayments({month:sfMonth.value||viewMonth,payout:num(sfPayout.value),deductions:slipDraft?.deductions});
+  sfPayInfo.innerHTML=sp.length?sp.map(x=>`${parseIso(x.date).toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})} ${x.kind==='abschlag'?'Vorschuss':'Rest'} ${eur(x.amount)}`).join(' · '):'Schon eingetragen oder nichts gefunden.';
   sfCompare.innerHTML=slipItemsHtml(slipDraft?.items,slipDraft?.deductions)+compareHtml({hours:num(sfHours.value),gross:num(sfGross.value),items:slipDraft?.items},a);}
 async function saveSlip(){
   if(!slipDraft)return;const e={id:uid(),items:slipDraft.items||[],deductions:slipDraft.deductions||[],month:sfMonth.value,placeId:sfPlace.value,hours:num(sfHours.value),gross:num(sfGross.value),net:num(sfNet.value),payout:num(sfPayout.value),note:sfNote.value.trim(),added:new Date().toISOString()};
@@ -1022,7 +1035,8 @@ async function saveSlip(){
       sheetUrls[e.id]=URL.createObjectURL(blob);
     }else if(!isPdf){e.data=await blobToDataUrl(await compressImage(f,1100,0.6))}
     e.pdf=isPdf;
-    // eingetragene Zahlungen bleiben; die Abrechnung dient als Vergleich (zählt nur, wenn für den Monat keine Zahlungen eingetragen sind)
+    // Vorschuss (Monatsanfang) und Rest (Monatsmitte) als Zahlungen eintragen
+    if(sfAutoPay.checked)slipPayments(e).forEach(x=>S.payments.push({id:uid(),month:e.month,placeId:e.placeId,type:'netto',...x}));
     S.slips.push(e);save();slipDraft=null;slipForm.classList.add('hidden');slipStatus.textContent='Abrechnung gespeichert ✔';
     viewYear=+e.month.slice(0,4);render();
   }catch(err){slipStatus.textContent='Fehler: '+err.message}
